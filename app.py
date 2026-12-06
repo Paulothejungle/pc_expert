@@ -2,6 +2,7 @@
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from database import get_connection
+from supabase_client import supabase
 
 app = Flask(__name__)
 CORS(app)
@@ -9,6 +10,13 @@ CORS(app)
 # ==========================================
 # HOME
 # ==========================================
+
+@app.route("/api/test-supabase")
+def test_supabase():
+    return jsonify({
+        "success": True,
+        "message": "Supabase Client berhasil terhubung."
+    })
 
 @app.route("/", methods=["GET"])
 def home():
@@ -202,6 +210,7 @@ def get_rules():
 # FORWARD CHAINING DIAGNOSIS
 # ==========================================
 
+
 @app.route("/api/diagnose", methods=["POST"])
 def diagnose():
     connection = None
@@ -230,7 +239,6 @@ def diagnose():
             if isinstance(code, str) and code.strip()
         }
 
-        # Tidak ada gejala yang dipilih
         if not selected_codes:
             return jsonify({
                 "success": True,
@@ -245,17 +253,21 @@ def diagnose():
 
         with connection.cursor() as cursor:
 
-            # Validasi kode gejala
+            # 1. Validasi gejala dan ambil ID
             cursor.execute("""
-                SELECT code
+                SELECT id, code
                 FROM symptoms
                 WHERE code = ANY(%s)
             """, (list(selected_codes),))
 
-            valid_codes = {
-                row["code"] for row in cursor.fetchall()
+            symptom_rows = cursor.fetchall()
+
+            symptom_id_map = {
+                row["code"]: row["id"]
+                for row in symptom_rows
             }
 
+            valid_codes = set(symptom_id_map.keys())
             invalid_codes = sorted(selected_codes - valid_codes)
 
             if invalid_codes:
@@ -265,12 +277,13 @@ def diagnose():
                     "invalid_codes": invalid_codes
                 }), 400
 
-            # Ambil seluruh aturan aktif beserta syarat gejalanya
+            # 2. Ambil seluruh aturan aktif
             cursor.execute("""
                 SELECT
                     r.id AS rule_id,
                     r.rule_code,
                     r.operator,
+                    d.id AS damage_id,
                     d.code AS damage_code,
                     d.name AS damage_name,
                     d.recommendation,
@@ -289,6 +302,7 @@ def diagnose():
                     r.id,
                     r.rule_code,
                     r.operator,
+                    d.id,
                     d.code,
                     d.name,
                     d.recommendation
@@ -297,16 +311,12 @@ def diagnose():
 
             rules = cursor.fetchall()
 
-        # ==================================
-        # PROSES FORWARD CHAINING
-        # ==================================
-
+        # 3. Proses Forward Chaining
         matched_rules = []
 
         for rule in rules:
             required = set(rule["required_symptoms"] or [])
 
-            # Semua syarat AND harus terpenuhi
             if not required:
                 continue
 
@@ -317,7 +327,9 @@ def diagnose():
 
             if is_matched:
                 matched_rules.append({
+                    "rule_id": rule["rule_id"],
                     "rule_code": rule["rule_code"],
+                    "damage_id": rule["damage_id"],
                     "damage": {
                         "code": rule["damage_code"],
                         "name": rule["damage_name"],
@@ -326,30 +338,319 @@ def diagnose():
                     "matched_symptoms": sorted(required)
                 })
 
-        # ==================================
-        # HASIL DIAGNOSIS
-        # ==================================
+        # 4. Tentukan status diagnosis
+        status = "diagnosed" if matched_rules else "no_match"
 
+        # 5. Simpan seluruh data dalam satu transaksi
+        with connection.transaction():
+
+            with connection.cursor() as cursor:
+
+                # Simpan riwayat utama
+                cursor.execute("""
+                    INSERT INTO diagnosis_history
+                        (user_id, input_method, status)
+                    VALUES (%s, %s, %s)
+                    RETURNING id
+                """, (None, "manual", status))
+
+                diagnosis_id = cursor.fetchone()["id"]
+
+                # Simpan gejala yang dipilih
+                details_data = [
+                    (
+                        diagnosis_id,
+                        symptom_id_map[code],
+                        "yes",
+                        "manual"
+                    )
+                    for code in sorted(selected_codes)
+                ]
+
+                cursor.executemany("""
+                    INSERT INTO diagnosis_details
+                        (diagnosis_id, symptom_id, answer, source)
+                    VALUES (%s, %s, %s, %s)
+                """, details_data)
+
+                # Simpan hasil aturan yang cocok
+                if matched_rules:
+                    results_data = [
+                        (
+                            diagnosis_id,
+                            rule["rule_id"],
+                            rule["damage_id"]
+                        )
+                        for rule in matched_rules
+                    ]
+
+                    cursor.executemany("""
+                        INSERT INTO history_results
+                            (diagnosis_id, rule_id, damage_id)
+                        VALUES (%s, %s, %s)
+                    """, results_data)
+        connection.commit()            
+
+        # 6. Response API
         if matched_rules:
-            return jsonify({
-                "success": True,
-                "status": "diagnosed",
-                "message": "Diagnosis berhasil ditemukan.",
-                "selected_symptoms": sorted(selected_codes),
-                "total_matches": len(matched_rules),
-                "results": matched_rules
-            })
+            message = "Diagnosis berhasil ditemukan."
+        else:
+            message = "Tidak ditemukan aturan yang memenuhi seluruh gejala."
 
         return jsonify({
             "success": True,
-            "status": "no_match",
-            "message": "Tidak ditemukan aturan yang memenuhi seluruh gejala.",
+            "history_id": diagnosis_id,
+            "status": status,
+            "message": message,
             "selected_symptoms": sorted(selected_codes),
-            "total_matches": 0,
-            "results": []
+            "total_matches": len(matched_rules),
+            "results": [
+                {
+                    "rule_code": rule["rule_code"],
+                    "damage": rule["damage"],
+                    "matched_symptoms": rule["matched_symptoms"]
+                }
+                for rule in matched_rules
+            ]
         })
 
     except Exception as e:
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+@app.route("/api/history", methods=["GET"])
+def get_history():
+    connection = None
+
+    try:
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT
+                    dh.id,
+                    dh.user_id,
+                    dh.input_method,
+                    dh.status,
+                    dh.notes,
+                    dh.diagnosed_at,
+
+                    COALESCE(
+                        json_agg(
+                            json_build_object(
+                                'rule_code', r.rule_code,
+                                'damage_code', d.code,
+                                'damage_name', d.name
+                            )
+                        ) FILTER (WHERE hr.id IS NOT NULL),
+                        '[]'::json
+                    ) AS results
+
+                FROM diagnosis_history dh
+
+                LEFT JOIN history_results hr
+                    ON hr.diagnosis_id = dh.id
+
+                LEFT JOIN rules r
+                    ON r.id = hr.rule_id
+
+                LEFT JOIN damages d
+                    ON d.id = hr.damage_id
+
+                GROUP BY dh.id
+                ORDER BY dh.diagnosed_at DESC
+            """)
+
+            history = cursor.fetchall()
+
+        return jsonify({
+            "success": True,
+            "total": len(history),
+            "data": history
+        }), 200
+
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+@app.route("/api/history/<int:history_id>", methods=["GET"])
+def get_history_detail(history_id):
+    connection = None
+
+    try:
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # 1. Ambil informasi utama riwayat
+            cursor.execute("""
+                SELECT
+                    id,
+                    user_id,
+                    input_method,
+                    status,
+                    notes,
+                    diagnosed_at
+                FROM diagnosis_history
+                WHERE id = %s
+            """, (history_id,))
+
+            history = cursor.fetchone()
+
+            if not history:
+                return jsonify({
+                    "success": False,
+                    "message": "Riwayat diagnosis tidak ditemukan."
+                }), 404
+
+            # 2. Ambil gejala yang digunakan
+            cursor.execute("""
+                SELECT
+                    s.code AS symptom_code,
+                    s.name AS symptom_name,
+                    s.description,
+                    dd.answer,
+                    dd.source
+                FROM diagnosis_details dd
+                JOIN symptoms s
+                    ON s.id = dd.symptom_id
+                WHERE dd.diagnosis_id = %s
+                ORDER BY s.code
+            """, (history_id,))
+
+            symptoms = cursor.fetchall()
+
+            # 3. Ambil hasil diagnosis
+            cursor.execute("""
+                SELECT
+                    r.rule_code,
+                    d.code AS damage_code,
+                    d.name AS damage_name,
+                    d.recommendation
+                FROM history_results hr
+                JOIN rules r
+                    ON r.id = hr.rule_id
+                JOIN damages d
+                    ON d.id = hr.damage_id
+                WHERE hr.diagnosis_id = %s
+            """, (history_id,))
+
+            results = cursor.fetchall()
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "history": history,
+                "symptoms": symptoms,
+                "results": results
+            }
+        }), 200
+
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+@app.route("/api/admin/symptoms", methods=["POST"])
+def create_symptom():
+    connection = None
+
+    try:
+        # Ambil data JSON dari request
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request harus berupa JSON."
+            }), 400
+
+        code = payload.get("code")
+        name = payload.get("name")
+        description = payload.get("description")
+
+        # Validasi kode gejala
+        if not isinstance(code, str) or not code.strip():
+            return jsonify({
+                "success": False,
+                "message": "Kode gejala wajib diisi."
+            }), 400
+
+        # Validasi nama gejala
+        if not isinstance(name, str) or not name.strip():
+            return jsonify({
+                "success": False,
+                "message": "Nama gejala wajib diisi."
+            }), 400
+
+        code = code.strip().upper()
+        name = name.strip()
+
+        if description is not None:
+            if not isinstance(description, str):
+                return jsonify({
+                    "success": False,
+                    "message": "Deskripsi harus berupa teks."
+                }), 400
+
+            description = description.strip() or None
+
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+            # Cek apakah kode sudah digunakan
+            cursor.execute(
+                "SELECT id FROM symptoms WHERE code = %s",
+                (code,)
+            )
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Kode gejala sudah digunakan."
+                }), 409
+
+            # Simpan gejala baru
+            cursor.execute("""
+                INSERT INTO symptoms (code, name, description)
+                VALUES (%s, %s, %s)
+                RETURNING id, code, name, description
+            """, (code, name, description))
+
+            new_symptom = cursor.fetchone()
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Gejala berhasil ditambahkan.",
+            "data": new_symptom
+        }), 201
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
         return jsonify({
             "success": False,
             "message": str(e)
