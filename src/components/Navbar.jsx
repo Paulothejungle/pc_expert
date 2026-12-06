@@ -1,27 +1,31 @@
 
 import { Monitor, Menu } from "lucide-react";
+import { Link } from "react-router-dom";
 
 function Navbar() {
   return (
     <nav className="navbar">
-      <a href="/" className="nav-logo">
+      <Link to="/" className="nav-logo">
         <div className="logo-icon">
           <Monitor size={23} />
         </div>
-        <span>PC<span className="blue-text">Expert</span></span>
-      </a>
+
+        <span>
+          PC<span className="blue-text">Expert</span>
+        </span>
+      </Link>
 
       <div className="nav-links">
-        <a href="#home">Home</a>
-        <a href="#features">Features</a>
-        <a href="#how-it-works">How It Works</a>
+        <Link to="/">Beranda</Link>
+        <Link to="/#features">Fitur</Link>
+        <Link to="/#how-it-works">Cara Kerja</Link>
       </div>
 
-      <a href="/login" className="nav-button">
-        Get Started
-      </a>
+      <Link to="/login" className="nav-button">
+        Mulai Sekarang
+      </Link>
 
-      <button className="mobile-menu" aria-label="Open menu">
+      <button className="mobile-menu" aria-label="Buka menu">
         <Menu size={24} />
       </button>
     </nav>
