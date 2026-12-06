@@ -507,6 +507,7 @@ def get_history():
             connection.close()
 
 
+
 @app.route("/api/history/<int:history_id>", methods=["GET"])
 @login_required
 def get_history_detail(history_id):
@@ -517,21 +518,39 @@ def get_history_detail(history_id):
 
         with connection.cursor() as cursor:
 
-            # 1. Ambil informasi utama riwayat
-            cursor.execute("""
-                SELECT
-                    id,
-                    user_id,
-                    input_method,
-                    status,
-                    notes,
-                    diagnosed_at
-                FROM diagnosis_history
-                WHERE id = %s
-            """, (history_id,))
+            # 1. Ambil informasi utama riwayat berdasarkan role
+            if g.current_user["role"] == "admin":
+                cursor.execute("""
+                    SELECT
+                        id,
+                        user_id,
+                        input_method,
+                        status,
+                        notes,
+                        diagnosed_at
+                    FROM diagnosis_history
+                    WHERE id = %s
+                """, (history_id,))
+            else:
+                cursor.execute("""
+                    SELECT
+                        id,
+                        user_id,
+                        input_method,
+                        status,
+                        notes,
+                        diagnosed_at
+                    FROM diagnosis_history
+                    WHERE id = %s
+                    AND user_id = %s
+                """, (
+                    history_id,
+                    g.current_user["id"]
+                ))
 
             history = cursor.fetchone()
 
+            # Riwayat tidak ditemukan atau bukan milik user
             if not history:
                 return jsonify({
                     "success": False,
@@ -591,7 +610,7 @@ def get_history_detail(history_id):
         if connection:
             connection.close()
 
-
+ 
 @app.route("/api/admin/symptoms", methods=["POST"])
 @login_required
 @admin_required
