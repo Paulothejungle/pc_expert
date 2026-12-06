@@ -1,13 +1,10 @@
-import pymysql
+import psycopg
+from psycopg.rows import dict_row
 from config import Config
 
 def get_connection():
-    return pymysql.connect(
-        host=Config.DB_HOST,
-        port=Config.DB_PORT,
-        user=Config.DB_USER,
-        password=Config.DB_PASSWORD,
-        database=Config.DB_NAME,
-        cursorclass=pymysql.cursors.DictCursor,
-        charset="utf8mb4"
+    return psycopg.connect(
+        Config.DATABASE_URL,
+        row_factory=dict_row,
+        sslmode="require"
     )
