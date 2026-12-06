@@ -574,6 +574,8 @@ def get_history_detail(history_id):
 
 
 @app.route("/api/admin/symptoms", methods=["POST"])
+@login_required
+@admin_required
 def create_symptom():
     connection = None
 
