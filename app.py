@@ -1,9 +1,7 @@
-
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, g
 from flask_cors import CORS
 from database import get_connection
 from supabase_client import supabase
-from flask import g
 from auth_middleware import login_required, admin_required
 
 app = Flask(__name__)
@@ -62,6 +60,7 @@ def test_db():
 # ==========================================
 
 @app.route("/api/symptoms", methods=["GET"])
+@login_required
 def get_symptoms():
     connection = None
 
@@ -98,6 +97,7 @@ def get_symptoms():
 # ==========================================
 
 @app.route("/api/damages", methods=["GET"])
+@login_required
 def get_damages():
     connection = None
 
@@ -136,6 +136,7 @@ def get_damages():
 # ==========================================
 
 @app.route("/api/rules", methods=["GET"])
+@login_required
 def get_rules():
     connection = None
 
@@ -214,6 +215,7 @@ def get_rules():
 
 
 @app.route("/api/diagnose", methods=["POST"])
+@login_required
 def diagnose():
     connection = None
 
@@ -354,7 +356,11 @@ def diagnose():
                         (user_id, input_method, status)
                     VALUES (%s, %s, %s)
                     RETURNING id
-                """, (None, "manual", status))
+                """,(
+                        g.current_user["id"],
+                        "manual",
+                        status
+                    ))
 
                 diagnosis_id = cursor.fetchone()["id"]
 
@@ -427,15 +433,25 @@ def diagnose():
             connection.close()
 
 
+
 @app.route("/api/history", methods=["GET"])
+@login_required
 def get_history():
     connection = None
 
     try:
         connection = get_connection()
 
+        # Filter berdasarkan role pengguna
+        history_filter = ""
+        params = ()
+
+        if g.current_user["role"] != "admin":
+            history_filter = "WHERE dh.user_id = %s"
+            params = (g.current_user["id"],)
+
         with connection.cursor() as cursor:
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT
                     dh.id,
                     dh.user_id,
@@ -466,9 +482,11 @@ def get_history():
                 LEFT JOIN damages d
                     ON d.id = hr.damage_id
 
+                {history_filter}
+
                 GROUP BY dh.id
                 ORDER BY dh.diagnosed_at DESC
-            """)
+            """, params)
 
             history = cursor.fetchall()
 
@@ -490,6 +508,7 @@ def get_history():
 
 
 @app.route("/api/history/<int:history_id>", methods=["GET"])
+@login_required
 def get_history_detail(history_id):
     connection = None
 
@@ -845,39 +864,6 @@ def login():
     finally:
         if connection:
             connection.close()
-
-
-# Testing: endpoint untuk semua pengguna yang login
-@app.route("/api/test-auth", methods=["GET"])
-@login_required
-def test_auth():
-
-    return jsonify({
-        "success": True,
-        "message": "Autentikasi berhasil.",
-        "data": {
-            "id": g.current_user["id"],
-            "name": g.current_user["name"],
-            "email": g.current_user["email"],
-            "role": g.current_user["role"]
-        }
-    })
-
-
-# Testing: endpoint khusus Admin
-@app.route("/api/test-admin", methods=["GET"])
-@login_required
-@admin_required
-def test_admin():
-
-    return jsonify({
-        "success": True,
-        "message": "Selamat datang Admin.",
-        "data": {
-            "name": g.current_user["name"],
-            "role": g.current_user["role"]
-        }
-    })
 
 
 # ==========================================
