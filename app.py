@@ -732,10 +732,115 @@ def register():
         }), 201
 
     except Exception as e:
+        print("REGISTER ERROR:", repr(e))
+
         return jsonify({
             "success": False,
-            "message": "Registrasi gagal. Periksa email atau data yang dikirim."
+            "message": "Registrasi gagal."
         }), 400
+
+
+@app.route("/api/login", methods=["POST"])
+def login():
+    connection = None
+
+    try:
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request harus berupa JSON."
+            }), 400
+
+        email = data.get("email")
+        password = data.get("password")
+
+        # Validasi input
+        if not isinstance(email, str) or not isinstance(password, str):
+            return jsonify({
+                "success": False,
+                "message": "Email dan password wajib diisi."
+            }), 400
+
+        email = email.strip().lower()
+
+        if not email or not password:
+            return jsonify({
+                "success": False,
+                "message": "Email dan password wajib diisi."
+            }), 400
+
+        # Autentikasi melalui Supabase Auth
+        auth_response = supabase.auth.sign_in_with_password({
+            "email": email,
+            "password": password
+        })
+
+        if not auth_response.user or not auth_response.session:
+            return jsonify({
+                "success": False,
+                "message": "Login gagal atau akun belum terverifikasi."
+            }), 401
+
+        auth_user_id = str(auth_response.user.id)
+
+        # Ambil profil dan role dari database
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT
+                    id,
+                    auth_user_id,
+                    name,
+                    email,
+                    role
+                FROM public.users
+                WHERE auth_user_id = %s
+            """, (auth_user_id,))
+
+            user = cursor.fetchone()
+
+        if not user:
+            supabase.auth.sign_out()
+
+            return jsonify({
+                "success": False,
+                "message": "Profil pengguna tidak ditemukan."
+            }), 404
+
+        return jsonify({
+            "success": True,
+            "message": "Login berhasil.",
+            "data": {
+                "user": {
+                    "id": user["id"],
+                    "auth_user_id": str(user["auth_user_id"]),
+                    "name": user["name"],
+                    "email": user["email"],
+                    "role": user["role"]
+                },
+                "session": {
+                    "access_token": auth_response.session.access_token,
+                    "refresh_token": auth_response.session.refresh_token,
+                    "expires_in": auth_response.session.expires_in,
+                    "token_type": auth_response.session.token_type
+                }
+            }
+        }), 200
+
+    except Exception as e:
+        print("LOGIN ERROR:", repr(e))
+
+        return jsonify({
+            "success": False,
+            "message": "Email atau password salah, atau login tidak dapat diproses."
+        }), 401
+
+    finally:
+        if connection:
+            connection.close()
 
 
 # ==========================================
