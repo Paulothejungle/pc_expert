@@ -661,6 +661,83 @@ def create_symptom():
             connection.close()
 
 
+@app.route("/api/register", methods=["POST"])
+def register():
+    try:
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request harus berupa JSON."
+            }), 400
+
+        name = data.get("name")
+        email = data.get("email")
+        password = data.get("password")
+
+        # Validasi input
+        if not all([name, email, password]):
+            return jsonify({
+                "success": False,
+                "message": "Nama, email, dan password wajib diisi."
+            }), 400
+
+        if not all(isinstance(v, str) for v in [name, email, password]):
+            return jsonify({
+                "success": False,
+                "message": "Semua input harus berupa teks."
+            }), 400
+
+        name = name.strip()
+        email = email.strip().lower()
+
+        if not name or not email:
+            return jsonify({
+                "success": False,
+                "message": "Nama dan email tidak boleh kosong."
+            }), 400
+
+        if len(password) < 8:
+            return jsonify({
+                "success": False,
+                "message": "Password minimal 8 karakter."
+            }), 400
+
+        # Register melalui Supabase Auth
+        response = supabase.auth.sign_up({
+            "email": email,
+            "password": password,
+            "options": {
+                "data": {
+                    "name": name
+                }
+            }
+        })
+
+        if not response.user:
+            return jsonify({
+                "success": False,
+                "message": "Registrasi gagal."
+            }), 400
+
+        return jsonify({
+            "success": True,
+            "message": "Registrasi berhasil.",
+            "data": {
+                "id": str(response.user.id),
+                "name": name,
+                "email": email
+            }
+        }), 201
+
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "message": "Registrasi gagal. Periksa email atau data yang dikirim."
+        }), 400
+
+
 # ==========================================
 # RUN APPLICATION
 # ==========================================
