@@ -3,6 +3,8 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from database import get_connection
 from supabase_client import supabase
+from flask import g
+from auth_middleware import login_required, admin_required
 
 app = Flask(__name__)
 CORS(app)
@@ -841,6 +843,39 @@ def login():
     finally:
         if connection:
             connection.close()
+
+
+# Testing: endpoint untuk semua pengguna yang login
+@app.route("/api/test-auth", methods=["GET"])
+@login_required
+def test_auth():
+
+    return jsonify({
+        "success": True,
+        "message": "Autentikasi berhasil.",
+        "data": {
+            "id": g.current_user["id"],
+            "name": g.current_user["name"],
+            "email": g.current_user["email"],
+            "role": g.current_user["role"]
+        }
+    })
+
+
+# Testing: endpoint khusus Admin
+@app.route("/api/test-admin", methods=["GET"])
+@login_required
+@admin_required
+def test_admin():
+
+    return jsonify({
+        "success": True,
+        "message": "Selamat datang Admin.",
+        "data": {
+            "name": g.current_user["name"],
+            "role": g.current_user["role"]
+        }
+    })
 
 
 # ==========================================
