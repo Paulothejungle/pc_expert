@@ -523,6 +523,7 @@ def get_history():
             connection.close()
 
 
+
 @app.route("/api/history/<int:history_id>", methods=["GET"])
 @login_required
 def get_history_detail(history_id):
@@ -534,17 +535,35 @@ def get_history_detail(history_id):
         with connection.cursor() as cursor:
 
             # 1. Ambil informasi utama riwayat
-            cursor.execute("""
-                SELECT
-                    id,
-                    user_id,
-                    input_method,
-                    status,
-                    notes,
-                    diagnosed_at
-                FROM diagnosis_history
-                WHERE id = %s
-            """, (history_id,))
+            # Admin dapat melihat semua riwayat.
+            # User hanya dapat melihat riwayat miliknya.
+            if g.current_user["role"] == "admin":
+                cursor.execute("""
+                    SELECT
+                        id,
+                        user_id,
+                        input_method,
+                        status,
+                        notes,
+                        diagnosed_at
+                    FROM diagnosis_history
+                    WHERE id = %s
+                """, (history_id,))
+            else:
+                cursor.execute("""
+                    SELECT
+                        id,
+                        user_id,
+                        input_method,
+                        status,
+                        notes,
+                        diagnosed_at
+                    FROM diagnosis_history
+                    WHERE id = %s AND user_id = %s
+                """, (
+                    history_id,
+                    g.current_user["id"]
+                ))
 
             history = cursor.fetchone()
 
@@ -606,6 +625,7 @@ def get_history_detail(history_id):
     finally:
         if connection:
             connection.close()
+
 
 
 @app.route("/api/admin/symptoms", methods=["POST"])
@@ -698,6 +718,192 @@ def create_symptom():
     finally:
         if connection:
             connection.close()
+
+
+@app.route("/api/admin/symptoms/<int:symptom_id>", methods=["PUT"])
+@login_required
+@admin_required
+def update_symptom(symptom_id):
+    connection = None
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request harus berupa JSON."
+            }), 400
+
+        code = payload.get("code")
+        name = payload.get("name")
+        description = payload.get("description")
+
+        if not isinstance(code, str) or not code.strip():
+            return jsonify({
+                "success": False,
+                "message": "Kode gejala wajib diisi."
+            }), 400
+
+        if not isinstance(name, str) or not name.strip():
+            return jsonify({
+                "success": False,
+                "message": "Nama gejala wajib diisi."
+            }), 400
+
+        code = code.strip().upper()
+        name = name.strip()
+
+        if description is not None:
+            if not isinstance(description, str):
+                return jsonify({
+                    "success": False,
+                    "message": "Deskripsi harus berupa teks."
+                }), 400
+
+            description = description.strip() or None
+
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # Cek apakah gejala tersedia
+            cursor.execute(
+                "SELECT id FROM symptoms WHERE id = %s",
+                (symptom_id,)
+            )
+
+            if not cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Gejala tidak ditemukan."
+                }), 404
+
+            # Cek kode duplikat pada gejala lain
+            cursor.execute("""
+                SELECT id
+                FROM symptoms
+                WHERE code = %s AND id != %s
+            """, (code, symptom_id))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Kode gejala sudah digunakan."
+                }), 409
+
+            # Update gejala
+            cursor.execute("""
+                UPDATE symptoms
+                SET code = %s,
+                    name = %s,
+                    description = %s
+                WHERE id = %s
+                RETURNING id, code, name, description
+            """, (code, name, description, symptom_id))
+
+            updated_symptom = cursor.fetchone()
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Gejala berhasil diperbarui.",
+            "data": updated_symptom
+        }), 200
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+
+@app.route("/api/admin/symptoms/<int:symptom_id>", methods=["DELETE"])
+@login_required
+@admin_required
+def delete_symptom(symptom_id):
+    connection = None
+
+    try:
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # Cek apakah gejala tersedia
+            cursor.execute(
+                "SELECT id FROM symptoms WHERE id = %s",
+                (symptom_id,)
+            )
+
+            if not cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Gejala tidak ditemukan."
+                }), 404
+
+            # Cek relasi dengan rule_details
+            cursor.execute("""
+                SELECT 1
+                FROM rule_details
+                WHERE symptom_id = %s
+                LIMIT 1
+            """, (symptom_id,))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Gejala tidak dapat dihapus karena masih digunakan dalam aturan diagnosis."
+                }), 409
+
+            # Cek relasi dengan diagnosis_details
+            cursor.execute("""
+                SELECT 1
+                FROM diagnosis_details
+                WHERE symptom_id = %s
+                LIMIT 1
+            """, (symptom_id,))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Gejala tidak dapat dihapus karena sudah digunakan dalam riwayat diagnosis."
+                }), 409
+
+            # Hapus gejala
+            cursor.execute(
+                "DELETE FROM symptoms WHERE id = %s",
+                (symptom_id,)
+            )
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Gejala berhasil dihapus."
+        }), 200
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
 
 
 @app.route("/api/register", methods=["POST"])
