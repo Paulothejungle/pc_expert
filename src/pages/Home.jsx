@@ -2,7 +2,6 @@
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
-  Monitor,
   ScanSearch,
   Bot,
   ShieldCheck,
@@ -10,12 +9,26 @@ import {
   CheckCircle2,
   MessageCircle,
   Wrench,
-  Zap,
 } from "lucide-react";
 
+import { testDatabase } from "../services/testService";
 import "../styles/user.css";
 
 function Home() {
+  // TEST KONEKSI BACKEND
+  const handleTest = async () => {
+    try {
+      const result = await testDatabase();
+
+      console.log("Hasil test database:", result);
+      alert("Berhasil menghubungi backend!");
+    } catch (error) {
+      console.error("Backend error:", error);
+      alert(error.message);
+    }
+  };
+
+  // DATA FEATURES
   const features = [
     {
       icon: ScanSearch,
@@ -43,6 +56,7 @@ function Home() {
     },
   ];
 
+  // DATA STEPS
   const steps = [
     {
       number: "01",
@@ -66,6 +80,13 @@ function Home() {
 
   return (
     <div className="home-page">
+
+      {/* TOMBOL TEST BACKEND - HAPUS SETELAH BERHASIL */}
+      <div style={{ padding: "12px 5%", textAlign: "right" }}>
+        <button type="button" onClick={handleTest}>
+          Test Koneksi Backend
+        </button>
+      </div>
 
       {/* HERO SECTION */}
       <section className="hero-section">
@@ -107,6 +128,7 @@ function Home() {
               <div className="trust-icon">
                 <CheckCircle2 size={17} />
               </div>
+
               <span>
                 Identifikasi gejala dan rekomendasi solusi komputer
               </span>
@@ -119,16 +141,19 @@ function Home() {
                 src="https://images.unsplash.com/photo-1587202372634-32705e3bf49c?w=1000&q=85"
                 alt="Komponen komputer dan motherboard"
               />
+
               <div className="image-overlay"></div>
 
               <div className="floating-card">
                 <div className="floating-icon">
                   <Cpu size={22} />
                 </div>
+
                 <div>
                   <strong>PC Expert</strong>
                   <span>Smart Diagnostic System</span>
                 </div>
+
                 <CheckCircle2
                   className="floating-check"
                   size={20}
@@ -148,10 +173,12 @@ function Home() {
 
           <div className="section-heading">
             <span className="section-label">OUR FEATURES</span>
+
             <h2>
               Semua Kebutuhan
               <span> Diagnosis Komputer</span>
             </h2>
+
             <p>
               Temukan fitur yang membantu kamu memahami dan
               mengatasi masalah pada komputer.
@@ -172,7 +199,10 @@ function Home() {
 
                   <p>{feature.description}</p>
 
-                  <Link to={feature.link} className="feature-link">
+                  <Link
+                    to={feature.link}
+                    className="feature-link"
+                  >
                     {feature.label}
                     <ArrowRight size={16} />
                   </Link>
@@ -190,10 +220,12 @@ function Home() {
 
           <div className="section-heading">
             <span className="section-label">HOW IT WORKS</span>
+
             <h2>
               Diagnosis Mudah
               <span> Dalam 3 Langkah</span>
             </h2>
+
             <p>
               Proses identifikasi kerusakan komputer yang sederhana
               dan mudah dipahami.
@@ -210,6 +242,7 @@ function Home() {
                 <div className="step-line"></div>
 
                 <h3>{step.title}</h3>
+
                 <p>{step.description}</p>
               </div>
             ))}
@@ -221,11 +254,14 @@ function Home() {
       {/* CTA SECTION */}
       <section className="cta-section">
         <div className="cta-container">
+
           <div className="cta-icon">
             <Wrench size={32} />
           </div>
 
-          <span className="section-label">PC EXPERT ASSISTANT</span>
+          <span className="section-label">
+            PC EXPERT ASSISTANT
+          </span>
 
           <h2>
             Komputermu Bermasalah?
@@ -242,6 +278,7 @@ function Home() {
             Periksa Komputer
             <ArrowRight size={18} />
           </Link>
+
         </div>
       </section>
 

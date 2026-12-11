@@ -3,201 +3,68 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Search,
-  ClipboardList,
-  ArrowRight,
+  RotateCcw,
+  ClipboardCheck,
+  Sparkles,
   CheckCircle2,
+  XCircle,
+  AlertTriangle,
   Monitor,
-  Power,
+  Zap,
   Gauge,
   HardDrive,
   Keyboard,
-  HelpCircle,
-  RotateCcw,
-  Info,
+  ArrowRight,
+  Activity,
 } from "lucide-react";
 
+import DashboardSidebar from "../../components/dashboard/DashboardSidebar";
 import AIDiagnosisPanel from "../../components/AIDiagnosisPanel";
 import "../../styles/user.css";
 
-const categories = [
-  { id: "all", name: "Semua", icon: Monitor },
-  { id: "power", name: "Daya & Booting", icon: Power },
-  { id: "display", name: "Layar", icon: Monitor },
-  { id: "performance", name: "Performa", icon: Gauge },
-  { id: "storage", name: "Penyimpanan", icon: HardDrive },
-  { id: "input", name: "Keyboard & Mouse", icon: Keyboard },
-];
-
 const symptoms = [
-  {
-    code: "G01",
-    name: "Layar blank atau tidak ada sinyal",
-    description: "Monitor menyala tetapi tidak menampilkan gambar.",
-    category: "display",
-  },
-  {
-    code: "G02",
-    name: "Artefak grafis atau layar bergaris",
-    description: "Muncul garis, kotak, atau bentuk aneh pada layar.",
-    category: "display",
-  },
-  {
-    code: "G03",
-    name: "Warna atau gambar tidak konsisten",
-    description: "Warna layar berubah atau gambar terlihat tidak normal.",
-    category: "display",
-  },
-  {
-    code: "G04",
-    name: "Blank putih pada layar",
-    description: "Layar hanya menampilkan warna putih.",
-    category: "display",
-  },
-  {
-    code: "G05",
-    name: "Dead pixels pada layar",
-    description: "Ada titik kecil yang warnanya berbeda atau tidak berubah.",
-    category: "display",
-  },
-  {
-    code: "G06",
-    name: "Komputer tidak menyala",
-    description: "Komputer tidak menunjukkan tanda-tanda menyala.",
-    category: "power",
-  },
-  {
-    code: "G07",
-    name: "Bau terbakar atau muncul asap",
-    description: "Tercium bau hangus atau terlihat asap dari komputer.",
-    category: "power",
-  },
-  {
-    code: "G08",
-    name: "Tidak ada POST saat komputer dinyalakan",
-    description:
-      "Komputer gagal melakukan pemeriksaan awal sebelum masuk sistem.",
-    category: "power",
-  },
-  {
-    code: "G09",
-    name: "Terdengar suara beep saat booting",
-    description: "Komputer mengeluarkan bunyi beep ketika dinyalakan.",
-    category: "power",
-  },
-  {
-    code: "G10",
-    name: "Tombol power ditekan, PC tidak hidup",
-    description: "Sudah menekan tombol power tetapi komputer tidak merespons.",
-    category: "power",
-  },
-  {
-    code: "G11",
-    name: "Lampu indikator komputer mati",
-    description: "Lampu indikator pada casing komputer tidak menyala.",
-    category: "power",
-  },
-  {
-    code: "G12",
-    name: "Kipas komputer tidak berputar",
-    description: "Kipas di dalam casing tidak terlihat berputar.",
-    category: "power",
-  },
-  {
-    code: "G13",
-    name: "Komputer mengalami gagal POST",
-    description:
-      "Komputer berhenti pada pemeriksaan awal dan tidak melanjutkan booting.",
-    category: "power",
-  },
-  {
-    code: "G14",
-    name: "Kabel monitor atau layar bermasalah",
-    description: "Kabel monitor longgar, rusak, atau tidak tersambung dengan baik.",
-    category: "display",
-  },
-  {
-    code: "G15",
-    name: "Komputer sering hang atau restart",
-    description: "Komputer sering macet atau tiba-tiba melakukan restart.",
-    category: "performance",
-  },
-  {
-    code: "G16",
-    name: "Blue Screen of Death (BSOD)",
-    description: "Muncul layar biru dengan pesan kesalahan pada Windows.",
-    category: "performance",
-  },
-  {
-    code: "G17",
-    name: "Aplikasi sering mengalami crash",
-    description: "Aplikasi tiba-tiba tertutup atau berhenti merespons.",
-    category: "performance",
-  },
-  {
-    code: "G18",
-    name: "Kinerja komputer terasa lambat",
-    description: "Membuka aplikasi atau menjalankan program terasa sangat lambat.",
-    category: "performance",
-  },
-  {
-    code: "G19",
-    name: "Terdengar bunyi klik atau berderak pada hard disk",
-    description: "Ada suara klik atau berderak dari tempat penyimpanan.",
-    category: "storage",
-  },
-  {
-    code: "G20",
-    name: "File korup atau hilang",
-    description: "File tidak bisa dibuka, rusak, atau tiba-tiba menghilang.",
-    category: "storage",
-  },
-  {
-    code: "G21",
-    name: "Konektor atau port tidak berfungsi",
-    description: "Port USB atau konektor lain tidak bisa digunakan.",
-    category: "input",
-  },
-  {
-    code: "G22",
-    name: "Beberapa tombol keyboard tidak merespons",
-    description:
-      "Ada tombol keyboard yang ditekan tetapi tidak menghasilkan input.",
-    category: "input",
-  },
-  {
-    code: "G23",
-    name: "Keyboard tidak terdeteksi komputer",
-    description: "Keyboard tidak dikenali meskipun sudah disambungkan.",
-    category: "input",
-  },
-  {
-    code: "G24",
-    name: "Kursor mouse tidak bergerak",
-    description: "Kursor tidak bergerak meskipun mouse digunakan.",
-    category: "input",
-  },
+  { code: "G01", name: "Layar blank atau tidak ada sinyal", category: "display", description: "Monitor menyala tetapi tidak menampilkan gambar." },
+  { code: "G02", name: "Artefak grafis atau layar bergaris", category: "display", description: "Muncul garis atau bentuk aneh pada layar." },
+  { code: "G03", name: "Warna atau gambar tidak konsisten", category: "display", description: "Warna layar berubah atau tampilan tidak normal." },
+  { code: "G04", name: "Blank putih pada layar", category: "display", description: "Layar hanya menampilkan warna putih." },
+  { code: "G05", name: "Dead pixels pada layar", category: "display", description: "Terdapat titik pada layar yang tidak berubah warna." },
+  { code: "G06", name: "Komputer tidak menyala", category: "power", description: "Komputer tidak menunjukkan tanda-tanda kehidupan." },
+  { code: "G07", name: "Bau terbakar atau muncul asap", category: "power", description: "Tercium bau komponen terbakar atau terlihat asap." },
+  { code: "G08", name: "Tidak ada POST saat komputer dinyalakan", category: "power", description: "Komputer tidak melewati pemeriksaan awal." },
+  { code: "G09", name: "Terdengar suara beep saat booting", category: "power", description: "Komputer mengeluarkan bunyi beep ketika dinyalakan." },
+  { code: "G10", name: "Tombol power ditekan, PC tidak hidup", category: "power", description: "Menekan tombol power tidak membuat komputer menyala." },
+  { code: "G11", name: "Lampu indikator komputer mati", category: "power", description: "Lampu indikator pada komputer tidak menyala." },
+  { code: "G12", name: "Kipas komputer tidak berputar", category: "power", description: "Kipas casing atau komponen tidak berputar." },
+  { code: "G13", name: "Komputer mengalami gagal POST", category: "power", description: "Komputer gagal menyelesaikan pemeriksaan perangkat keras." },
+  { code: "G14", name: "Kabel monitor atau layar bermasalah", category: "display", description: "Koneksi kabel monitor terlihat longgar atau tidak berfungsi." },
+  { code: "G15", name: "Komputer sering hang atau restart", category: "performance", description: "Komputer berhenti merespons atau restart sendiri." },
+  { code: "G16", name: "Blue Screen of Death (BSOD)", category: "performance", description: "Muncul layar biru dengan pesan kesalahan." },
+  { code: "G17", name: "Aplikasi sering mengalami crash", category: "performance", description: "Program tiba-tiba tertutup atau berhenti bekerja." },
+  { code: "G18", name: "Kinerja komputer terasa lambat", category: "performance", description: "Komputer membutuhkan waktu lama menjalankan tugas." },
+  { code: "G19", name: "Terdengar bunyi klik atau berderak pada hard disk", category: "storage", description: "Hard disk mengeluarkan suara tidak biasa." },
+  { code: "G20", name: "File korup atau hilang", category: "storage", description: "File tidak dapat dibuka atau tiba-tiba menghilang." },
+  { code: "G21", name: "Konektor atau port tidak berfungsi", category: "input", description: "Port USB atau konektor perangkat tidak dapat digunakan." },
+  { code: "G22", name: "Beberapa tombol keyboard tidak merespons", category: "input", description: "Sebagian tombol keyboard tidak berfungsi." },
+  { code: "G23", name: "Keyboard tidak terdeteksi komputer", category: "input", description: "Keyboard tidak dikenali oleh sistem." },
+  { code: "G24", name: "Kursor mouse tidak bergerak", category: "input", description: "Mouse terhubung tetapi kursor tidak bergerak." },
 ];
 
-function Diagnosis() {
-    const handleUseAISymptoms = (codes) => {
-    setAnswers((previous) => {
-        const updated = { ...previous };
+const categories = [
+  { id: "all", label: "Semua", icon: Monitor },
+  { id: "power", label: "Daya", icon: Zap },
+  { id: "display", label: "Tampilan", icon: Monitor },
+  { id: "performance", label: "Performa", icon: Gauge },
+  { id: "storage", label: "Penyimpanan", icon: HardDrive },
+  { id: "input", label: "Perangkat Input", icon: Keyboard },
+];
 
-        codes.forEach((code) => {
-        updated[code] = "Ya";
-        });
-
-        return updated;
-    });
-
-    setShowAI(false);
-    };
+export default function Diagnosis() {
   const navigate = useNavigate();
 
-  const [showAI, setShowAI] = useState(false);
   const [answers, setAnswers] = useState({});
   const [activeCategory, setActiveCategory] = useState("all");
   const [search, setSearch] = useState("");
+  const [showAI, setShowAI] = useState(false);
 
   const filteredSymptoms = useMemo(() => {
     return symptoms.filter((item) => {
@@ -208,56 +75,68 @@ function Diagnosis() {
 
       const matchesSearch =
         item.name.toLowerCase().includes(keyword) ||
-        item.code.toLowerCase().includes(keyword);
+        item.code.toLowerCase().includes(keyword) ||
+        item.description.toLowerCase().includes(keyword);
 
       return matchesCategory && matchesSearch;
     });
   }, [activeCategory, search]);
 
   const answeredCount = Object.keys(answers).length;
-
-  const yesCount = Object.values(answers).filter(
-    (answer) => answer === "Ya"
-  ).length;
-
+  const yesCount = Object.values(answers).filter((value) => value === "Ya").length;
+  const noCount = Object.values(answers).filter((value) => value === "Tidak").length;
   const progress = Math.round((answeredCount / symptoms.length) * 100);
 
-  const handleAnswer = (code, answer) => {
+  const selectedSymptoms = symptoms.filter(
+    (item) => answers[item.code] === "Ya"
+  );
+
+  const handleAnswer = (code, value) => {
     setAnswers((previous) => ({
       ...previous,
-      [code]: answer,
+      [code]: value,
     }));
   };
 
+  const handleUseAISymptoms = (codes) => {
+    if (!Array.isArray(codes)) return;
+
+    setAnswers((previous) => {
+      const updated = { ...previous };
+
+      codes.forEach((code) => {
+        if (symptoms.some((item) => item.code === code)) {
+          updated[code] = "Ya";
+        }
+      });
+
+      return updated;
+    });
+
+    setShowAI(false);
+  };
+
   const handleReset = () => {
-    if (window.confirm("Yakin ingin menghapus semua jawaban?")) {
+    if (window.confirm("Yakin ingin menghapus semua jawaban diagnosis?")) {
       setAnswers({});
-      setActiveCategory("all");
       setSearch("");
+      setActiveCategory("all");
     }
   };
 
   const handleSubmit = () => {
     if (answeredCount < symptoms.length) {
-      const remaining = symptoms.length - answeredCount;
-
-      const confirmContinue = window.confirm(
-        `Masih ada ${remaining} gejala yang belum dijawab. Gejala tersebut akan dianggap belum diketahui. Lanjutkan?`
+      const confirmed = window.confirm(
+        `Masih ada ${symptoms.length - answeredCount} gejala yang belum dijawab. Lanjutkan diagnosis dengan gejala yang sudah dijawab?`
       );
 
-      if (!confirmContinue) return;
+      if (!confirmed) return;
     }
 
     if (yesCount === 0) {
-      alert(
-        "Belum ada gejala yang dijawab Ya. Periksa kembali jawaban kamu."
-      );
+      window.alert("Pilih minimal satu gejala dengan jawaban Ya.");
       return;
     }
-
-    const selectedSymptoms = symptoms.filter(
-      (item) => answers[item.code] === "Ya"
-    );
 
     navigate("/diagnosis/result", {
       state: {
@@ -268,256 +147,268 @@ function Diagnosis() {
   };
 
   return (
-    <main className="diagnosis-page">
-      <section className="diagnosis-heading">
-        <span className="section-label">PC EXPERT DIAGNOSIS</span>
+    <div className="diagnosis-dashboard-layout">
+      <DashboardSidebar />
 
-        <h1>
-          Mari Periksa Kondisi <span>Komputer Kamu</span>
-        </h1>
+      <main className="diagnosis-main-content">
+        <div className="diagnosis-page">
 
-        <p>
-          Jawab pertanyaan berikut sesuai kondisi komputer kamu.
-          Tidak perlu memahami istilah teknis, cukup pilih jawaban
-          yang paling sesuai.
-        </p>
-
-        <div className="diagnosis-help">
-          <Info size={17} />
-          <span>
-            Pilih Ya jika mengalami gejala, Tidak jika tidak mengalaminya,
-            atau Belum Tahu jika kamu ragu.
-          </span>
-        </div>
-
-        <div className="ai-toggle-area">
-          <button
-            type="button"
-            className="btn-ai"
-            onClick={() => setShowAI((previous) => !previous)}
-            aria-expanded={showAI}
-          >
-            <span>✨</span>
-            {showAI ? "Tutup Asisten AI" : "Tanya AI"}
-          </button>
-        </div>
-
-        {showAI && (
-        <AIDiagnosisPanel
-            onClose={() => setShowAI(false)}
-            onUseSymptoms={handleUseAISymptoms}
-        />
-        )}
-      </section>
-
-      <section className="diagnosis-progress">
-        <div className="progress-info">
-          <div>
-            <strong>Progres Pemeriksaan</strong>
-            <p>
-              {answeredCount} dari {symptoms.length} pertanyaan dijawab
-            </p>
-          </div>
-
-          <strong className="progress-percent">{progress}%</strong>
-        </div>
-
-        <div className="progress-track">
-          <div
-            className="progress-fill"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
-      </section>
-
-      <div className="diagnosis-layout">
-        <section className="symptoms-section">
-          <div className="diagnosis-toolbar">
-            <div>
-              <h2>Pertanyaan Gejala</h2>
-              <p>Kenali kondisi komputer melalui pertanyaan berikut.</p>
-            </div>
-
-            <button
-              type="button"
-              className="reset-button"
-              onClick={handleReset}
-            >
-              <RotateCcw size={15} />
-              Reset
-            </button>
-          </div>
-
-          <div className="symptom-search">
-            <Search size={18} />
-
-            <input
-              type="text"
-              placeholder="Cari masalah komputer..."
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-
-          <div className="category-list">
-            {categories.map((category) => {
-              const Icon = category.icon;
-
-              return (
-                <button
-                  type="button"
-                  key={category.id}
-                  className={`category-button ${
-                    activeCategory === category.id ? "active" : ""
-                  }`}
-                  onClick={() => setActiveCategory(category.id)}
-                >
-                  <Icon size={16} />
-                  {category.name}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="symptom-list-heading">
-            <span>Daftar pertanyaan</span>
-            <span>{filteredSymptoms.length} gejala</span>
-          </div>
-
-          <div className="symptoms-list">
-            {filteredSymptoms.map((item) => (
-              <article className="symptom-item" key={item.code}>
-                <div className="symptom-top">
-                  <div className="symptom-number">{item.code}</div>
-
-                  <div className="symptom-info">
-                    <h3>{item.name}</h3>
-                    <p>{item.description}</p>
-                  </div>
-
-                  {answers[item.code] && (
-                    <CheckCircle2
-                      className="symptom-completed"
-                      size={19}
-                    />
-                  )}
-                </div>
-
-                <div className="answer-area">
-                  <span>Apakah kamu mengalami ini?</span>
-
-                  <div className="answer-options">
-                    {["Ya", "Tidak", "Belum Tahu"].map((answer) => (
-                      <button
-                        type="button"
-                        key={answer}
-                        className={`answer-button ${
-                          answers[item.code] === answer
-                            ? `selected ${
-                                answer === "Ya"
-                                  ? "yes"
-                                  : answer === "Tidak"
-                                  ? "no"
-                                  : "unknown"
-                              }`
-                            : ""
-                        }`}
-                        onClick={() => handleAnswer(item.code, answer)}
-                        aria-pressed={answers[item.code] === answer}
-                      >
-                        {answer}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </article>
-            ))}
-
-            {filteredSymptoms.length === 0 && (
-              <div className="empty-symptoms">
-                <Search size={30} />
-                <strong>Gejala tidak ditemukan</strong>
-                <p>Coba kata kunci yang berbeda.</p>
-              </div>
-            )}
-          </div>
-        </section>
-
-        <aside className="diagnosis-sidebar">
-          <div className="summary-card">
-            <div className="summary-icon">
-              <ClipboardList size={23} />
-            </div>
-
-            <h3>Ringkasan Pemeriksaan</h3>
-
-            <p className="summary-description">
-              Berikut status jawaban kamu saat ini.
-            </p>
-
-            <div className="summary-stat-grid">
-              <div>
-                <strong>{yesCount}</strong>
-                <span>Gejala Ya</span>
+          {/* HEADER */}
+          <header className="diagnosis-hero">
+            <div className="diagnosis-hero-text">
+              <div className="diagnosis-eyebrow">
+                <Activity size={15} />
+                PC EXPERT SYSTEM
               </div>
 
-              <div>
-                <strong>{answeredCount}</strong>
-                <span>Terjawab</span>
-              </div>
-            </div>
-
-            <div className="summary-divider" />
-
-            <h4>Gejala yang ditemukan</h4>
-
-            <div className="selected-list">
-              {yesCount > 0 ? (
-                symptoms
-                  .filter((item) => answers[item.code] === "Ya")
-                  .map((item) => (
-                    <div className="selected-symptom" key={item.code}>
-                      <CheckCircle2 size={16} />
-
-                      <div>
-                        <strong>{item.code}</strong>
-                        <span>{item.name}</span>
-                      </div>
-                    </div>
-                  ))
-              ) : (
-                <p className="summary-empty">
-                  Belum ada gejala yang ditandai Ya.
-                </p>
-              )}
-            </div>
-
-            <div className="summary-tip">
-              <HelpCircle size={17} />
+              <h1>Diagnosis Kerusakan Komputer</h1>
 
               <p>
-                Kamu bisa mengubah jawaban kapan saja sebelum memproses
-                diagnosis.
+                Identifikasi masalah komputer dengan menjawab daftar gejala
+                berikut. Hasil jawaban akan dianalisis oleh sistem pakar.
               </p>
+
+              <button
+                className="diagnosis-ai-button"
+                onClick={() => setShowAI(!showAI)}
+              >
+                <Sparkles size={17} />
+                Bantu Identifikasi dengan AI
+              </button>
             </div>
 
-            <button
-              className="process-button"
-              onClick={handleSubmit}
-              type="button"
-            >
-              Proses Diagnosis
-              <ArrowRight size={18} />
-            </button>
+            <div className="diagnosis-hero-visual">
+              <Monitor size={72} strokeWidth={1.2} />
+            </div>
+          </header>
 
-            <p className="summary-note">
-              Pastikan jawaban sesuai dengan kondisi komputer.
-            </p>
+          {/* AI PANEL */}
+          {showAI && (
+            <section className="diagnosis-ai-panel">
+              <div className="diagnosis-ai-heading">
+                <div>
+                  <span>AI ASSISTANT</span>
+                  <h2>Identifikasi Gejala</h2>
+                </div>
+
+                <button onClick={() => setShowAI(false)}>
+                  Tutup
+                </button>
+              </div>
+
+              <AIDiagnosisPanel onUseSymptoms={handleUseAISymptoms} />
+            </section>
+          )}
+
+          {/* PROGRESS */}
+          <section className="diagnosis-progress">
+            <div className="diagnosis-progress-heading">
+              <div>
+                <span className="diagnosis-label">PROGRESS PEMERIKSAAN</span>
+                <h2>Daftar Gejala</h2>
+                <p>{answeredCount} dari {symptoms.length} gejala telah dijawab</p>
+              </div>
+
+              <strong>{progress}%</strong>
+            </div>
+
+            <div className="diagnosis-progress-track">
+              <div
+                className="diagnosis-progress-value"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+
+            <div className="diagnosis-progress-info">
+              <span><CheckCircle2 size={15} /> Ya: {yesCount}</span>
+              <span><XCircle size={15} /> Tidak: {noCount}</span>
+            </div>
+          </section>
+
+          {/* CONTENT */}
+          <div className="diagnosis-layout">
+
+            {/* LEFT: QUESTIONS */}
+            <section className="diagnosis-questions">
+              <div className="diagnosis-section-heading">
+                <div>
+                  <span className="diagnosis-label">PEMERIKSAAN</span>
+                  <h2>Pilih Gejala yang Dialami</h2>
+                  <p>Pilih Ya atau Tidak untuk setiap gejala.</p>
+                </div>
+
+                <button
+                  className="diagnosis-reset"
+                  onClick={handleReset}
+                >
+                  <RotateCcw size={15} />
+                  Reset
+                </button>
+              </div>
+
+              {/* SEARCH */}
+              <div className="diagnosis-search">
+                <Search size={17} />
+                <input
+                  type="text"
+                  placeholder="Cari nama gejala atau kode..."
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+
+              {/* FILTER */}
+              <div className="diagnosis-filters">
+                {categories.map((category) => {
+                  const Icon = category.icon;
+
+                  return (
+                    <button
+                      key={category.id}
+                      className={
+                        activeCategory === category.id ? "active" : ""
+                      }
+                      onClick={() => setActiveCategory(category.id)}
+                    >
+                      <Icon size={15} />
+                      {category.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* SYMPTOMS */}
+              <div className="diagnosis-list">
+                {filteredSymptoms.length > 0 ? (
+                  filteredSymptoms.map((item) => (
+                    <article
+                      key={item.code}
+                      className={`diagnosis-item ${
+                        answers[item.code] === "Ya" ? "active-yes" : ""
+                      }`}
+                    >
+                      <div className="diagnosis-item-info">
+                        <span className="diagnosis-code">{item.code}</span>
+
+                        <div>
+                          <h3>{item.name}</h3>
+                          <p>{item.description}</p>
+                        </div>
+                      </div>
+
+                      <div className="diagnosis-item-actions">
+                        <button
+                          className={
+                            answers[item.code] === "Ya" ? "selected-yes" : ""
+                          }
+                          onClick={() => handleAnswer(item.code, "Ya")}
+                        >
+                          <CheckCircle2 size={15} />
+                          Ya
+                        </button>
+
+                        <button
+                          className={
+                            answers[item.code] === "Tidak" ? "selected-no" : ""
+                          }
+                          onClick={() => handleAnswer(item.code, "Tidak")}
+                        >
+                          <XCircle size={15} />
+                          Tidak
+                        </button>
+                      </div>
+                    </article>
+                  ))
+                ) : (
+                  <div className="diagnosis-empty">
+                    <Search size={30} />
+                    <h3>Gejala tidak ditemukan</h3>
+                    <p>Coba gunakan kata kunci lainnya.</p>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* RIGHT: SUMMARY */}
+            <aside className="diagnosis-sidebar">
+
+              <section className="diagnosis-summary">
+                <div className="diagnosis-summary-heading">
+                  <div className="diagnosis-summary-icon">
+                    <ClipboardCheck size={20} />
+                  </div>
+
+                  <div>
+                    <span className="diagnosis-label">RINGKASAN</span>
+                    <h2>Gejala Terpilih</h2>
+                  </div>
+                </div>
+
+                <div className="diagnosis-summary-total">
+                  <strong>{yesCount}</strong>
+                  <span>gejala ditemukan</span>
+                </div>
+
+                {selectedSymptoms.length > 0 ? (
+                  <div className="diagnosis-selected-list">
+                    {selectedSymptoms.map((item) => (
+                      <div key={item.code} className="diagnosis-selected-item">
+                        <CheckCircle2 size={16} />
+                        <div>
+                          <strong>{item.code}</strong>
+                          <span>{item.name}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="diagnosis-summary-empty">
+                    <ClipboardCheck size={28} />
+                    <p>Belum ada gejala dipilih.</p>
+                    <span>Pilih Ya pada gejala yang kamu alami.</span>
+                  </div>
+                )}
+
+                <button
+                  className="diagnosis-submit"
+                  onClick={handleSubmit}
+                  disabled={yesCount === 0}
+                >
+                  Proses Diagnosis
+                  <ArrowRight size={17} />
+                </button>
+
+                <p className="diagnosis-summary-note">
+                  Sistem akan mencocokkan gejala dengan aturan Forward Chaining.
+                </p>
+              </section>
+
+              <section className="diagnosis-warning">
+                <AlertTriangle size={20} />
+                <div>
+                  <h3>Perhatian Keamanan</h3>
+                  <p>
+                    Jika tercium bau terbakar atau muncul asap, segera
+                    matikan komputer dan cabut sumber listrik jika aman.
+                  </p>
+                </div>
+              </section>
+
+              <section className="diagnosis-help">
+                <Sparkles size={19} />
+                <div>
+                  <strong>Perlu bantuan?</strong>
+                  <p>AI dapat membantu mengenali gejala komputer kamu.</p>
+                  <button onClick={() => setShowAI(true)}>
+                    Tanya AI <ArrowRight size={14} />
+                  </button>
+                </div>
+              </section>
+
+            </aside>
           </div>
-        </aside>
-      </div>
-    </main>
+        </div>
+      </main>
+    </div>
   );
 }
-
-export default Diagnosis;
