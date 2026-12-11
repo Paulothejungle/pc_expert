@@ -5,7 +5,24 @@ from supabase_client import supabase
 from auth_middleware import login_required, admin_required
 
 app = Flask(__name__)
-CORS(app)
+
+CORS(
+    app,
+    resources={
+        r"/api/*": {
+            "origins": [
+                "http://localhost:5173",
+                "http://127.0.0.1:5173"
+            ]
+        }
+    },
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "ngrok-skip-browser-warning"
+    ]
+)
 
 # ==========================================
 # HOME
@@ -18,11 +35,13 @@ def test_supabase():
         "message": "Supabase Client berhasil terhubung."
     })
 
+
 @app.route("/", methods=["GET"])
 def home():
     return jsonify({
         "message": "PC Expert Backend API is running!"
     })
+
 
 # ==========================================
 # TEST DATABASE
@@ -54,6 +73,7 @@ def test_db():
     finally:
         if connection:
             connection.close()
+
 
 # ==========================================
 # GET ALL SYMPTOMS
@@ -92,6 +112,7 @@ def get_symptoms():
         if connection:
             connection.close()
 
+
 # ==========================================
 # GET ALL DAMAGES
 # ==========================================
@@ -128,7 +149,6 @@ def get_damages():
     finally:
         if connection:
             connection.close()
-
 
 
 # ==========================================
@@ -212,7 +232,6 @@ def get_rules():
 # ==========================================
 # FORWARD CHAINING DIAGNOSIS
 # ==========================================
-
 
 @app.route("/api/diagnose", methods=["POST"])
 @login_required
@@ -356,11 +375,11 @@ def diagnose():
                         (user_id, input_method, status)
                     VALUES (%s, %s, %s)
                     RETURNING id
-                """,(
-                        g.current_user["id"],
-                        "manual",
-                        status
-                    ))
+                """, (
+                    g.current_user["id"],
+                    "manual",
+                    status
+                ))
 
                 diagnosis_id = cursor.fetchone()["id"]
 
@@ -397,7 +416,8 @@ def diagnose():
                             (diagnosis_id, rule_id, damage_id)
                         VALUES (%s, %s, %s)
                     """, results_data)
-        connection.commit()            
+
+        connection.commit()
 
         # 6. Response API
         if matched_rules:
@@ -433,6 +453,9 @@ def diagnose():
             connection.close()
 
 
+# ==========================================
+# HISTORY
+# ==========================================
 
 @app.route("/api/history", methods=["GET"])
 @login_required
@@ -507,7 +530,6 @@ def get_history():
             connection.close()
 
 
-
 @app.route("/api/history/<int:history_id>", methods=["GET"])
 @login_required
 def get_history_detail(history_id):
@@ -518,7 +540,9 @@ def get_history_detail(history_id):
 
         with connection.cursor() as cursor:
 
-            # 1. Ambil informasi utama riwayat berdasarkan role
+            # 1. Ambil informasi utama riwayat
+            # Admin dapat melihat semua riwayat.
+            # User hanya dapat melihat riwayat miliknya.
             if g.current_user["role"] == "admin":
                 cursor.execute("""
                     SELECT
@@ -541,8 +565,7 @@ def get_history_detail(history_id):
                         notes,
                         diagnosed_at
                     FROM diagnosis_history
-                    WHERE id = %s
-                    AND user_id = %s
+                    WHERE id = %s AND user_id = %s
                 """, (
                     history_id,
                     g.current_user["id"]
@@ -610,7 +633,11 @@ def get_history_detail(history_id):
         if connection:
             connection.close()
 
- 
+
+# ==========================================
+# ADMIN - SYMPTOMS CRUD
+# ==========================================
+
 @app.route("/api/admin/symptoms", methods=["POST"])
 @login_required
 @admin_required
@@ -703,6 +730,479 @@ def create_symptom():
             connection.close()
 
 
+@app.route("/api/admin/symptoms/<int:symptom_id>", methods=["PUT"])
+@login_required
+@admin_required
+def update_symptom(symptom_id):
+    connection = None
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request harus berupa JSON."
+            }), 400
+
+        code = payload.get("code")
+        name = payload.get("name")
+        description = payload.get("description")
+
+        if not isinstance(code, str) or not code.strip():
+            return jsonify({
+                "success": False,
+                "message": "Kode gejala wajib diisi."
+            }), 400
+
+        if not isinstance(name, str) or not name.strip():
+            return jsonify({
+                "success": False,
+                "message": "Nama gejala wajib diisi."
+            }), 400
+
+        code = code.strip().upper()
+        name = name.strip()
+
+        if description is not None:
+            if not isinstance(description, str):
+                return jsonify({
+                    "success": False,
+                    "message": "Deskripsi harus berupa teks."
+                }), 400
+
+            description = description.strip() or None
+
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # Cek apakah gejala tersedia
+            cursor.execute(
+                "SELECT id FROM symptoms WHERE id = %s",
+                (symptom_id,)
+            )
+
+            if not cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Gejala tidak ditemukan."
+                }), 404
+
+            # Cek kode duplikat pada gejala lain
+            cursor.execute("""
+                SELECT id
+                FROM symptoms
+                WHERE code = %s AND id != %s
+            """, (code, symptom_id))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Kode gejala sudah digunakan."
+                }), 409
+
+            # Update gejala
+            cursor.execute("""
+                UPDATE symptoms
+                SET code = %s,
+                    name = %s,
+                    description = %s
+                WHERE id = %s
+                RETURNING id, code, name, description
+            """, (code, name, description, symptom_id))
+
+            updated_symptom = cursor.fetchone()
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Gejala berhasil diperbarui.",
+            "data": updated_symptom
+        }), 200
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+@app.route("/api/admin/symptoms/<int:symptom_id>", methods=["DELETE"])
+@login_required
+@admin_required
+def delete_symptom(symptom_id):
+    connection = None
+
+    try:
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # Cek apakah gejala tersedia
+            cursor.execute(
+                "SELECT id FROM symptoms WHERE id = %s",
+                (symptom_id,)
+            )
+
+            if not cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Gejala tidak ditemukan."
+                }), 404
+
+            # Cek relasi dengan rule_details
+            cursor.execute("""
+                SELECT 1
+                FROM rule_details
+                WHERE symptom_id = %s
+                LIMIT 1
+            """, (symptom_id,))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Gejala tidak dapat dihapus karena masih digunakan dalam aturan diagnosis."
+                }), 409
+
+            # Cek relasi dengan diagnosis_details
+            cursor.execute("""
+                SELECT 1
+                FROM diagnosis_details
+                WHERE symptom_id = %s
+                LIMIT 1
+            """, (symptom_id,))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Gejala tidak dapat dihapus karena sudah digunakan dalam riwayat diagnosis."
+                }), 409
+
+            # Hapus gejala
+            cursor.execute(
+                "DELETE FROM symptoms WHERE id = %s",
+                (symptom_id,)
+            )
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Gejala berhasil dihapus."
+        }), 200
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+# ==========================================
+# AUTH
+# ==========================================
+
+@app.route("/api/admin/damages", methods=["POST"])
+@login_required
+@admin_required
+def add_damage():
+    connection = None
+
+    try:
+        data = request.get_json()
+
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "message": "Data JSON tidak valid."
+            }), 400
+
+        code = data.get("code")
+        name = data.get("name")
+        recommendation = data.get("recommendation")
+        description = data.get("description")
+
+        if not isinstance(code, str) or not code.strip():
+            return jsonify({
+                "success": False,
+                "message": "Kode kerusakan wajib diisi."
+            }), 400
+
+        if not isinstance(name, str) or not name.strip():
+            return jsonify({
+                "success": False,
+                "message": "Nama kerusakan wajib diisi."
+            }), 400
+
+        if recommendation is not None and not isinstance(recommendation, str):
+            return jsonify({
+                "success": False,
+                "message": "Rekomendasi harus berupa teks."
+            }), 400
+
+        if description is not None and not isinstance(description, str):
+            return jsonify({
+                "success": False,
+                "message": "Deskripsi harus berupa teks."
+            }), 400
+
+        code = code.strip().upper()
+        name = name.strip()
+
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT id FROM damages
+                WHERE code = %s
+            """, (code,))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Kode kerusakan sudah digunakan."
+                }), 409
+
+            cursor.execute("""
+                INSERT INTO damages
+                    (code, name, recommendation, description, created_at)
+                VALUES (%s, %s, %s, %s, NOW())
+                RETURNING id, code, name, recommendation,
+                          description, created_at
+            """, (code, name, recommendation, description))
+
+            damage = cursor.fetchone()
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Data kerusakan berhasil ditambahkan.",
+            "data": damage
+        }), 201
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+@app.route("/api/admin/damages/<int:damage_id>", methods=["PUT"])
+@login_required
+@admin_required
+def update_damage(damage_id):
+    connection = None
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request harus berupa JSON."
+            }), 400
+
+        allowed_fields = {
+            "code",
+            "name",
+            "recommendation",
+            "description"
+        }
+
+        updates = {}
+
+        for field in allowed_fields:
+            if field not in payload:
+                continue
+
+            value = payload[field]
+
+            if field in ("code", "name"):
+                if not isinstance(value, str) or not value.strip():
+                    return jsonify({
+                        "success": False,
+                        "message": f"{field} wajib berupa teks dan tidak boleh kosong."
+                    }), 400
+
+                value = value.strip()
+
+                if field == "code":
+                    value = value.upper()
+
+            else:
+                if value is not None and not isinstance(value, str):
+                    return jsonify({
+                        "success": False,
+                        "message": f"{field} harus berupa teks."
+                    }), 400
+
+                if isinstance(value, str):
+                    value = value.strip() or None
+
+            updates[field] = value
+
+        if not updates:
+            return jsonify({
+                "success": False,
+                "message": "Tidak ada data yang diperbarui."
+            }), 400
+
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # Cek apakah data kerusakan tersedia
+            cursor.execute("""
+                SELECT id FROM damages
+                WHERE id = %s
+            """, (damage_id,))
+
+            if not cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Data kerusakan tidak ditemukan."
+                }), 404
+
+            # Cek kode duplikat jika code ikut diubah
+            if "code" in updates:
+                cursor.execute("""
+                    SELECT id FROM damages
+                    WHERE code = %s AND id != %s
+                """, (updates["code"], damage_id))
+
+                if cursor.fetchone():
+                    return jsonify({
+                        "success": False,
+                        "message": "Kode kerusakan sudah digunakan."
+                    }), 409
+
+            # Bangun query berdasarkan kolom yang dikirim
+            set_clause = ", ".join(
+                f"{field} = %s" for field in updates
+            )
+
+            values = list(updates.values())
+            values.append(damage_id)
+
+            cursor.execute(f"""
+                UPDATE damages
+                SET {set_clause}
+                WHERE id = %s
+                RETURNING id, code, name,
+                          recommendation, description, created_at
+            """, values)
+
+            updated_damage = cursor.fetchone()
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Data kerusakan berhasil diperbarui.",
+            "data": updated_damage
+        }), 200
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+@app.route("/api/admin/damages/<int:damage_id>", methods=["DELETE"])
+@login_required
+@admin_required
+def delete_damage(damage_id):
+    connection = None
+
+    try:
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # Cek apakah data tersedia
+            cursor.execute("""
+                SELECT id, code, name
+                FROM damages
+                WHERE id = %s
+            """, (damage_id,))
+
+            damage = cursor.fetchone()
+
+            if not damage:
+                return jsonify({
+                    "success": False,
+                    "message": "Data kerusakan tidak ditemukan."
+                }), 404
+
+            # Hapus data kerusakan
+            cursor.execute("""
+                DELETE FROM damages
+                WHERE id = %s
+                RETURNING id, code, name
+            """, (damage_id,))
+
+            deleted_damage = cursor.fetchone()
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Data kerusakan berhasil dihapus.",
+            "data": deleted_damage
+        }), 200
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        # PostgreSQL foreign key violation
+        if getattr(e, "pgcode", None) == "23503":
+            return jsonify({
+                "success": False,
+                "message": "Data kerusakan tidak dapat dihapus karena masih digunakan oleh data lain."
+            }), 409
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
 @app.route("/api/register", methods=["POST"])
 def register():
     try:
@@ -780,7 +1280,6 @@ def register():
             "success": False,
             "message": "Registrasi gagal."
         }), 400
-
 
 @app.route("/api/login", methods=["POST"])
 def login():
@@ -888,7 +1387,6 @@ def login():
 # ==========================================
 # RUN APPLICATION
 # ==========================================
-
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000)
