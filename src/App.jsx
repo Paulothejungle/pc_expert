@@ -19,9 +19,8 @@ import DiagnosisResult from "./pages/diagnosis/DiagnosisResult";
 import Chatbot from "./pages/chatbot/Chatbot";
 // Tambahkan halaman lain jika file-nya sudah tersedia
 
-// import History from "./pages/history/History";
-// import HistoryDetail from "./pages/history/HistoryDetail";
-// import Profile from "./pages/profile/Profile";
+
+import Profile from "./pages/profile/Profile";
 
 // Admin Pages jika sudah tersedia
 // import AdminDashboard from "./pages/admin/Dashboard";
@@ -73,9 +72,9 @@ function App() {
         {/* =================================
             HALAMAN PROFILE
         ================================= */}
-        {/*
+    
         <Route path="/profile" element={<Profile />} />
-        */}
+    
 
         {/* =================================
             HALAMAN ADMIN

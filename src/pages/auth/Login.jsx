@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Monitor,
   Mail,
@@ -9,18 +9,46 @@ import {
   EyeOff,
   ArrowRight,
   ShieldCheck,
+  User,
 } from "lucide-react";
+
+import { loginUser } from "../../services/authService";
 import "../../styles/user.css";
 
 function Login() {
+  const navigate = useNavigate();
+  const [rememberMe, setRememberMe] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    alert("Login belum terhubung ke backend.");
+    setErrorMessage("");
+
+    if (!email.trim() || !password) {
+      setErrorMessage("Email dan password wajib diisi.");
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      await loginUser({
+        email: email.trim(),
+        password,
+      });
+
+      navigate("/dashboard", { replace: true });
+    } catch (error) {
+      setErrorMessage(
+        error.message || "Login gagal. Periksa email dan password."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

@@ -1,6 +1,7 @@
 
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { registerUser } from "../../services/authService";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Monitor,
   User,
@@ -10,11 +11,12 @@ import {
   EyeOff,
   ArrowRight,
   ShieldCheck,
-  CheckCircle2,
 } from "lucide-react";
 import "../../styles/user.css";
 
 function Register() {
+  const navigate = useNavigate();
+
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,26 +24,50 @@ function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [agree, setAgree] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    setErrorMessage("");
 
     if (password !== confirmPassword) {
-      alert("Konfirmasi password tidak sama.");
+      setErrorMessage("Konfirmasi password tidak sama.");
       return;
     }
 
     if (password.length < 8) {
-      alert("Password minimal 8 karakter.");
+      setErrorMessage("Password minimal 8 karakter.");
       return;
     }
 
     if (!agree) {
-      alert("Silakan setujui syarat dan ketentuan.");
+      setErrorMessage("Silakan setujui syarat dan ketentuan.");
       return;
     }
 
-    alert("Pendaftaran belum terhubung ke backend.");
+    try {
+      setLoading(true);
+
+      const result = await registerUser({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+      });
+
+      alert(
+        result.message ||
+          "Registrasi berhasil. Silakan login menggunakan akun Anda."
+      );
+
+      navigate("/login");
+    } catch (error) {
+      setErrorMessage(
+        error.message || "Registrasi gagal. Silakan coba lagi."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -192,7 +218,9 @@ function Register() {
                     className="register-eye-button"
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={
-                      showPassword ? "Sembunyikan password" : "Lihat password"
+                      showPassword
+                        ? "Sembunyikan password"
+                        : "Lihat password"
                     }
                   >
                     {showPassword ? (
@@ -259,10 +287,35 @@ function Register() {
                 </span>
               </label>
 
+              {/* ERROR MESSAGE */}
+              {errorMessage && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: "11px 13px",
+                    borderRadius: "9px",
+                    background: "#fff0f0",
+                    color: "#c03939",
+                    fontSize: "13px",
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {errorMessage}
+                </div>
+              )}
+
               {/* SUBMIT */}
-              <button type="submit" className="register-submit">
-                Create Account
-                <ArrowRight size={18} />
+              <button
+                type="submit"
+                className="register-submit"
+                disabled={loading}
+                style={{
+                  opacity: loading ? 0.7 : 1,
+                  cursor: loading ? "not-allowed" : "pointer",
+                }}
+              >
+                {loading ? "Memproses Registrasi..." : "Create Account"}
+                {!loading && <ArrowRight size={18} />}
               </button>
             </form>
 

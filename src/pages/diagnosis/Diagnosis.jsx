@@ -1,4 +1,5 @@
-
+// import { useEffect, useMemo, useState } from "react";
+import { getSymptoms } from "../../services/symptomService";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -22,32 +23,61 @@ import DashboardSidebar from "../../components/dashboard/DashboardSidebar";
 import AIDiagnosisPanel from "../../components/AIDiagnosisPanel";
 import "../../styles/user.css";
 
-const symptoms = [
-  { code: "G01", name: "Layar blank atau tidak ada sinyal", category: "display", description: "Monitor menyala tetapi tidak menampilkan gambar." },
-  { code: "G02", name: "Artefak grafis atau layar bergaris", category: "display", description: "Muncul garis atau bentuk aneh pada layar." },
-  { code: "G03", name: "Warna atau gambar tidak konsisten", category: "display", description: "Warna layar berubah atau tampilan tidak normal." },
-  { code: "G04", name: "Blank putih pada layar", category: "display", description: "Layar hanya menampilkan warna putih." },
-  { code: "G05", name: "Dead pixels pada layar", category: "display", description: "Terdapat titik pada layar yang tidak berubah warna." },
-  { code: "G06", name: "Komputer tidak menyala", category: "power", description: "Komputer tidak menunjukkan tanda-tanda kehidupan." },
-  { code: "G07", name: "Bau terbakar atau muncul asap", category: "power", description: "Tercium bau komponen terbakar atau terlihat asap." },
-  { code: "G08", name: "Tidak ada POST saat komputer dinyalakan", category: "power", description: "Komputer tidak melewati pemeriksaan awal." },
-  { code: "G09", name: "Terdengar suara beep saat booting", category: "power", description: "Komputer mengeluarkan bunyi beep ketika dinyalakan." },
-  { code: "G10", name: "Tombol power ditekan, PC tidak hidup", category: "power", description: "Menekan tombol power tidak membuat komputer menyala." },
-  { code: "G11", name: "Lampu indikator komputer mati", category: "power", description: "Lampu indikator pada komputer tidak menyala." },
-  { code: "G12", name: "Kipas komputer tidak berputar", category: "power", description: "Kipas casing atau komponen tidak berputar." },
-  { code: "G13", name: "Komputer mengalami gagal POST", category: "power", description: "Komputer gagal menyelesaikan pemeriksaan perangkat keras." },
-  { code: "G14", name: "Kabel monitor atau layar bermasalah", category: "display", description: "Koneksi kabel monitor terlihat longgar atau tidak berfungsi." },
-  { code: "G15", name: "Komputer sering hang atau restart", category: "performance", description: "Komputer berhenti merespons atau restart sendiri." },
-  { code: "G16", name: "Blue Screen of Death (BSOD)", category: "performance", description: "Muncul layar biru dengan pesan kesalahan." },
-  { code: "G17", name: "Aplikasi sering mengalami crash", category: "performance", description: "Program tiba-tiba tertutup atau berhenti bekerja." },
-  { code: "G18", name: "Kinerja komputer terasa lambat", category: "performance", description: "Komputer membutuhkan waktu lama menjalankan tugas." },
-  { code: "G19", name: "Terdengar bunyi klik atau berderak pada hard disk", category: "storage", description: "Hard disk mengeluarkan suara tidak biasa." },
-  { code: "G20", name: "File korup atau hilang", category: "storage", description: "File tidak dapat dibuka atau tiba-tiba menghilang." },
-  { code: "G21", name: "Konektor atau port tidak berfungsi", category: "input", description: "Port USB atau konektor perangkat tidak dapat digunakan." },
-  { code: "G22", name: "Beberapa tombol keyboard tidak merespons", category: "input", description: "Sebagian tombol keyboard tidak berfungsi." },
-  { code: "G23", name: "Keyboard tidak terdeteksi komputer", category: "input", description: "Keyboard tidak dikenali oleh sistem." },
-  { code: "G24", name: "Kursor mouse tidak bergerak", category: "input", description: "Mouse terhubung tetapi kursor tidak bergerak." },
-];
+const [symptoms, setSymptoms] = useState([]);
+const [loadingSymptoms, setLoadingSymptoms] = useState(true);
+const [symptomError, setSymptomError] = useState("");
+
+useEffect(() => {
+  async function fetchSymptoms() {
+    try {
+      setLoadingSymptoms(true);
+      setSymptomError("");
+
+      const result = await getSymptoms();
+
+      const data = Array.isArray(result)
+        ? result
+        : result.data?.symptoms ||
+          result.data ||
+          result.symptoms ||
+          [];
+
+      setSymptoms(data);
+    } catch (error) {
+      setSymptomError(error.message);
+    } finally {
+      setLoadingSymptoms(false);
+    }
+  }
+
+  fetchSymptoms();
+}, []);
+// const symptoms = [
+//   { code: "G01", name: "Layar blank atau tidak ada sinyal", category: "display", description: "Monitor menyala tetapi tidak menampilkan gambar." },
+//   { code: "G02", name: "Artefak grafis atau layar bergaris", category: "display", description: "Muncul garis atau bentuk aneh pada layar." },
+//   { code: "G03", name: "Warna atau gambar tidak konsisten", category: "display", description: "Warna layar berubah atau tampilan tidak normal." },
+//   { code: "G04", name: "Blank putih pada layar", category: "display", description: "Layar hanya menampilkan warna putih." },
+//   { code: "G05", name: "Dead pixels pada layar", category: "display", description: "Terdapat titik pada layar yang tidak berubah warna." },
+//   { code: "G06", name: "Komputer tidak menyala", category: "power", description: "Komputer tidak menunjukkan tanda-tanda kehidupan." },
+//   { code: "G07", name: "Bau terbakar atau muncul asap", category: "power", description: "Tercium bau komponen terbakar atau terlihat asap." },
+//   { code: "G08", name: "Tidak ada POST saat komputer dinyalakan", category: "power", description: "Komputer tidak melewati pemeriksaan awal." },
+//   { code: "G09", name: "Terdengar suara beep saat booting", category: "power", description: "Komputer mengeluarkan bunyi beep ketika dinyalakan." },
+//   { code: "G10", name: "Tombol power ditekan, PC tidak hidup", category: "power", description: "Menekan tombol power tidak membuat komputer menyala." },
+//   { code: "G11", name: "Lampu indikator komputer mati", category: "power", description: "Lampu indikator pada komputer tidak menyala." },
+//   { code: "G12", name: "Kipas komputer tidak berputar", category: "power", description: "Kipas casing atau komponen tidak berputar." },
+//   { code: "G13", name: "Komputer mengalami gagal POST", category: "power", description: "Komputer gagal menyelesaikan pemeriksaan perangkat keras." },
+//   { code: "G14", name: "Kabel monitor atau layar bermasalah", category: "display", description: "Koneksi kabel monitor terlihat longgar atau tidak berfungsi." },
+//   { code: "G15", name: "Komputer sering hang atau restart", category: "performance", description: "Komputer berhenti merespons atau restart sendiri." },
+//   { code: "G16", name: "Blue Screen of Death (BSOD)", category: "performance", description: "Muncul layar biru dengan pesan kesalahan." },
+//   { code: "G17", name: "Aplikasi sering mengalami crash", category: "performance", description: "Program tiba-tiba tertutup atau berhenti bekerja." },
+//   { code: "G18", name: "Kinerja komputer terasa lambat", category: "performance", description: "Komputer membutuhkan waktu lama menjalankan tugas." },
+//   { code: "G19", name: "Terdengar bunyi klik atau berderak pada hard disk", category: "storage", description: "Hard disk mengeluarkan suara tidak biasa." },
+//   { code: "G20", name: "File korup atau hilang", category: "storage", description: "File tidak dapat dibuka atau tiba-tiba menghilang." },
+//   { code: "G21", name: "Konektor atau port tidak berfungsi", category: "input", description: "Port USB atau konektor perangkat tidak dapat digunakan." },
+//   { code: "G22", name: "Beberapa tombol keyboard tidak merespons", category: "input", description: "Sebagian tombol keyboard tidak berfungsi." },
+//   { code: "G23", name: "Keyboard tidak terdeteksi komputer", category: "input", description: "Keyboard tidak dikenali oleh sistem." },
+//   { code: "G24", name: "Kursor mouse tidak bergerak", category: "input", description: "Mouse terhubung tetapi kursor tidak bergerak." },
+// ];
 
 const categories = [
   { id: "all", label: "Semua", icon: Monitor },
@@ -278,8 +308,20 @@ export default function Diagnosis() {
               </div>
 
               {/* SYMPTOMS */}
+              {/* SYMPTOMS */}
               <div className="diagnosis-list">
-                {filteredSymptoms.length > 0 ? (
+                {loadingSymptoms ? (
+                  <div className="diagnosis-empty">
+                    <p>Memuat data gejala...</p>
+                  </div>
+                ) : symptomError ? (
+                  <div className="diagnosis-empty">
+                    <p>{symptomError}</p>
+                    <button onClick={() => window.location.reload()}>
+                      Coba lagi
+                    </button>
+                  </div>
+                ) : filteredSymptoms.length > 0 ? (
                   filteredSymptoms.map((item) => (
                     <article
                       key={item.code}
