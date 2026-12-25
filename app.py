@@ -227,7 +227,7 @@ def get_rules():
     finally:
         if connection:
             connection.close()
-
+ 
 
 # ==========================================
 # FORWARD CHAINING DIAGNOSIS
@@ -1193,6 +1193,434 @@ def delete_damage(damage_id):
                 "success": False,
                 "message": "Data kerusakan tidak dapat dihapus karena masih digunakan oleh data lain."
             }), 409
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+@app.route("/api/admin/rules", methods=["POST"])
+@login_required
+@admin_required
+def create_rule():
+    connection = None
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request harus berupa JSON."
+            }), 400
+
+        rule_code = payload.get("rule_code")
+        operator = payload.get("operator")
+        description = payload.get("description")
+        damage_id = payload.get("damage_id")
+        symptom_ids = payload.get("symptom_ids")
+
+        # Validasi rule code
+        if not isinstance(rule_code, str) or not rule_code.strip():
+            return jsonify({
+                "success": False,
+                "message": "Kode rule wajib diisi."
+            }), 400
+
+        rule_code = rule_code.strip().upper()
+
+        # Validasi operator
+        if operator not in ["AND", "OR"]:
+            return jsonify({
+                "success": False,
+                "message": "Operator harus AND atau OR."
+            }), 400
+
+        # Validasi description
+        if description is not None:
+            if not isinstance(description, str):
+                return jsonify({
+                    "success": False,
+                    "message": "Deskripsi harus berupa teks."
+                }), 400
+
+            description = description.strip() or None
+
+        # Validasi damage_id
+        if type(damage_id) is not int or damage_id <= 0:
+            return jsonify({
+                "success": False,
+                "message": "Damage ID harus berupa angka positif."
+            }), 400
+
+        # Validasi symptom_ids
+        if not isinstance(symptom_ids, list) or not symptom_ids:
+            return jsonify({
+                "success": False,
+                "message": "Minimal harus memilih satu gejala."
+            }), 400
+
+        if any(type(sid) is not int or sid <= 0 for sid in symptom_ids):
+            return jsonify({
+                "success": False,
+                "message": "Semua symptom ID harus berupa angka positif."
+            }), 400
+
+        if len(symptom_ids) != len(set(symptom_ids)):
+            return jsonify({
+                "success": False,
+                "message": "Gejala tidak boleh duplikat."
+            }), 400
+
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # Cek kode rule duplikat
+            cursor.execute("""
+                SELECT id
+                FROM rules
+                WHERE rule_code = %s
+            """, (rule_code,))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Kode rule sudah digunakan."
+                }), 409
+
+            # Cek kerusakan
+            cursor.execute("""
+                SELECT id
+                FROM damages
+                WHERE id = %s
+            """, (damage_id,))
+
+            if not cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Data kerusakan tidak ditemukan."
+                }), 404
+
+            # Cek seluruh gejala
+            cursor.execute("""
+                SELECT id
+                FROM symptoms
+                WHERE id = ANY(%s)
+            """, (symptom_ids,))
+
+            existing_ids = {
+                row["id"] for row in cursor.fetchall()
+            }
+
+            if existing_ids != set(symptom_ids):
+                return jsonify({
+                    "success": False,
+                    "message": "Terdapat gejala yang tidak ditemukan."
+                }), 404
+
+            # Simpan rule utama
+            cursor.execute("""
+                INSERT INTO rules (
+                    rule_code,
+                    operator,
+                    description,
+                    damage_id,
+                    is_active
+                )
+                VALUES (%s, %s, %s, %s, TRUE)
+                RETURNING id, rule_code, operator,
+                          description, damage_id, is_active
+            """, (
+                rule_code,
+                operator,
+                description,
+                damage_id
+            ))
+
+            new_rule = cursor.fetchone()
+            rule_id = new_rule["id"]
+
+            # Simpan relasi gejala
+            for symptom_id in symptom_ids:
+                cursor.execute("""
+                    INSERT INTO rule_details (
+                        rule_id,
+                        symptom_id
+                    )
+                    VALUES (%s, %s)
+                """, (rule_id, symptom_id))
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Rule berhasil ditambahkan.",
+            "data": {
+                **new_rule,
+                "symptom_ids": symptom_ids
+            }
+        }), 201
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+
+@app.route("/api/admin/rules/<int:rule_id>", methods=["PUT"])
+@login_required
+@admin_required
+def update_rule(rule_id):
+    connection = None
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request harus berupa JSON."
+            }), 400
+
+        rule_code = payload.get("rule_code")
+        operator = payload.get("operator")
+        description = payload.get("description")
+        damage_id = payload.get("damage_id")
+        symptom_ids = payload.get("symptom_ids")
+
+        if not isinstance(rule_code, str) or not rule_code.strip():
+            return jsonify({
+                "success": False,
+                "message": "Kode rule wajib diisi."
+            }), 400
+
+        rule_code = rule_code.strip().upper()
+
+        if operator not in ["AND", "OR"]:
+            return jsonify({
+                "success": False,
+                "message": "Operator harus AND atau OR."
+            }), 400
+
+        if description is not None:
+            if not isinstance(description, str):
+                return jsonify({
+                    "success": False,
+                    "message": "Deskripsi harus berupa teks."
+                }), 400
+
+            description = description.strip() or None
+
+        if type(damage_id) is not int or damage_id <= 0:
+            return jsonify({
+                "success": False,
+                "message": "Damage ID harus berupa angka positif."
+            }), 400
+
+        if not isinstance(symptom_ids, list) or not symptom_ids:
+            return jsonify({
+                "success": False,
+                "message": "Minimal satu gejala harus dipilih."
+            }), 400
+
+        if any(type(sid) is not int or sid <= 0 for sid in symptom_ids):
+            return jsonify({
+                "success": False,
+                "message": "Symptom ID harus berupa angka positif."
+            }), 400
+
+        if len(symptom_ids) != len(set(symptom_ids)):
+            return jsonify({
+                "success": False,
+                "message": "Gejala tidak boleh duplikat."
+            }), 400
+
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # Cek rule
+            cursor.execute("""
+                SELECT id
+                FROM rules
+                WHERE id = %s
+                FOR UPDATE
+            """, (rule_id,))
+
+            if not cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Rule tidak ditemukan."
+                }), 404
+
+            # Cek kode duplikat
+            cursor.execute("""
+                SELECT id
+                FROM rules
+                WHERE rule_code = %s AND id != %s
+            """, (rule_code, rule_id))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Kode rule sudah digunakan."
+                }), 409
+
+            # Cek kerusakan
+            cursor.execute("""
+                SELECT id
+                FROM damages
+                WHERE id = %s
+            """, (damage_id,))
+
+            if not cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Kerusakan tidak ditemukan."
+                }), 404
+
+            # Cek gejala
+            cursor.execute("""
+                SELECT id
+                FROM symptoms
+                WHERE id = ANY(%s)
+            """, (symptom_ids,))
+
+            existing_ids = {
+                row["id"] for row in cursor.fetchall()
+            }
+
+            if existing_ids != set(symptom_ids):
+                return jsonify({
+                    "success": False,
+                    "message": "Terdapat gejala yang tidak ditemukan."
+                }), 404
+
+            # Update rule utama
+            cursor.execute("""
+                UPDATE rules
+                SET rule_code = %s,
+                    operator = %s,
+                    description = %s,
+                    damage_id = %s
+                WHERE id = %s
+                RETURNING id, rule_code, operator,
+                          description, damage_id, is_active
+            """, (
+                rule_code,
+                operator,
+                description,
+                damage_id,
+                rule_id
+            ))
+
+            updated_rule = cursor.fetchone()
+
+            # Perbarui relasi gejala
+            cursor.execute("""
+                DELETE FROM rule_details
+                WHERE rule_id = %s
+            """, (rule_id,))
+
+            for symptom_id in symptom_ids:
+                cursor.execute("""
+                    INSERT INTO rule_details (
+                        rule_id, symptom_id
+                    )
+                    VALUES (%s, %s)
+                """, (rule_id, symptom_id))
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Rule berhasil diperbarui.",
+            "data": {
+                **updated_rule,
+                "symptom_ids": symptom_ids
+            }
+        }), 200
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
+
+@app.route("/api/admin/rules/<int:rule_id>", methods=["DELETE"])
+@login_required
+@admin_required
+def delete_rule(rule_id):
+    connection = None
+
+    try:
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+            # Cek apakah rule tersedia
+            cursor.execute("""
+                SELECT id, rule_code, is_active
+                FROM rules
+                WHERE id = %s
+                FOR UPDATE
+            """, (rule_id,))
+
+            rule = cursor.fetchone()
+
+            if not rule:
+                return jsonify({
+                    "success": False,
+                    "message": "Rule tidak ditemukan."
+                }), 404
+
+            if not rule["is_active"]:
+                return jsonify({
+                    "success": False,
+                    "message": "Rule sudah tidak aktif."
+                }), 409
+
+            # Soft delete: ubah status menjadi tidak aktif
+            cursor.execute("""
+                UPDATE rules
+                SET is_active = FALSE
+                WHERE id = %s
+                RETURNING id, rule_code, is_active
+            """, (rule_id,))
+
+            deleted_rule = cursor.fetchone()
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Rule berhasil dinonaktifkan.",
+            "data": deleted_rule
+        }), 200
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
 
         return jsonify({
             "success": False,
