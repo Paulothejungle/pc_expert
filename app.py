@@ -24,6 +24,60 @@ CORS(
     ]
 )
 
+
+
+def evaluate_rules(rules, yes_codes, no_codes):
+    matched_rules = []
+    possible_rules = []
+    eliminated_rules = []
+
+    for rule in rules:
+        required = set(rule["required_symptoms"] or [])
+
+        if not required:
+            continue
+
+        # Hanya evaluasi rule yang memiliki
+        # minimal satu gejala positif dari user.
+        if not required.intersection(yes_codes):
+            continue
+
+        # Rule dieliminasi jika ada gejala wajib
+        # yang dijawab Tidak.
+        if required.intersection(no_codes):
+            eliminated_rules.append({
+                "rule_code": rule["rule_code"],
+                "damage_name": rule["damage_name"]
+            })
+            continue
+
+        # Seluruh gejala wajib sudah dijawab Ya.
+        if required.issubset(yes_codes):
+            matched_rules.append(rule)
+            continue
+
+        # Gejala yang masih belum dijawab.
+        missing = required - yes_codes - no_codes
+
+        possible_rules.append({
+            "rule_id": rule["rule_id"],
+            "rule_code": rule["rule_code"],
+            "damage_id": rule["damage_id"],
+            "damage_name": rule["damage_name"],
+            "missing_symptoms": sorted(missing),
+            "remaining_count": len(missing)
+        })
+
+    possible_rules.sort(
+        key=lambda item: item["remaining_count"]
+    )
+
+    return {
+        "matched_rules": matched_rules,
+        "possible_rules": possible_rules,
+        "eliminated_rules": eliminated_rules
+    }
+
 # ==========================================
 # HOME
 # ==========================================
@@ -79,7 +133,7 @@ def test_db():
 # GET ALL SYMPTOMS
 # ==========================================
 
-@app.route("/api/symptoms", meth  ods=["GET"])
+@app.route("/api/symptoms", methods=["GET"])
 @login_required
 def get_symptoms():
     connection = None 
@@ -355,12 +409,16 @@ def update_profile():
 # FORWARD CHAINING DIAGNOSIS
 # ==========================================
 
+
+
+
 @app.route("/api/diagnose", methods=["POST"])
 @login_required
 def diagnose():
     connection = None
 
     try:
+        # 1. Validasi request
         payload = request.get_json(silent=True)
 
         if not isinstance(payload, dict):
@@ -371,13 +429,13 @@ def diagnose():
 
         symptom_codes = payload.get("symptom_codes")
 
-        if not isinstance(symptom_codes, list):
+        if not isinstance(symptom_codes, list) or not symptom_codes:
             return jsonify({
                 "success": False,
-                "message": "symptom_codes harus berupa array."
+                "message": "Pilih minimal satu gejala."
             }), 400
 
-        # Normalisasi kode gejala
+        # 2. Normalisasi kode gejala
         selected_codes = {
             code.strip().upper()
             for code in symptom_codes
@@ -386,112 +444,124 @@ def diagnose():
 
         if not selected_codes:
             return jsonify({
-                "success": True,
-                "status": "no_match",
-                "message": "Belum ada gejala yang dipilih.",
-                "selected_symptoms": [],
-                "total_matches": 0,
-                "results": []
-            })
+                "success": False,
+                "message": "Kode gejala tidak valid."
+            }), 400
 
         connection = get_connection()
 
-        with connection.cursor() as cursor:
-
-            # 1. Validasi gejala dan ambil ID
-            cursor.execute("""
-                SELECT id, code
-                FROM symptoms
-                WHERE code = ANY(%s)
-            """, (list(selected_codes),))
-
-            symptom_rows = cursor.fetchall()
-
-            symptom_id_map = {
-                row["code"]: row["id"]
-                for row in symptom_rows
-            }
-
-            valid_codes = set(symptom_id_map.keys())
-            invalid_codes = sorted(selected_codes - valid_codes)
-
-            if invalid_codes:
-                return jsonify({
-                    "success": False,
-                    "message": "Terdapat kode gejala yang tidak valid.",
-                    "invalid_codes": invalid_codes
-                }), 400
-
-            # 2. Ambil seluruh aturan aktif
-            cursor.execute("""
-                SELECT
-                    r.id AS rule_id,
-                    r.rule_code,
-                    r.operator,
-                    d.id AS damage_id,
-                    d.code AS damage_code,
-                    d.name AS damage_name,
-                    d.recommendation,
-                    ARRAY_AGG(s.code ORDER BY s.code)
-                        FILTER (WHERE s.code IS NOT NULL)
-                        AS required_symptoms
-                FROM rules r
-                JOIN damages d
-                    ON d.id = r.damage_id
-                LEFT JOIN rule_details rd
-                    ON rd.rule_id = r.id
-                LEFT JOIN symptoms s
-                    ON s.id = rd.symptom_id
-                WHERE r.is_active = TRUE
-                GROUP BY
-                    r.id,
-                    r.rule_code,
-                    r.operator,
-                    d.id,
-                    d.code,
-                    d.name,
-                    d.recommendation
-                ORDER BY r.rule_code
-            """)
-
-            rules = cursor.fetchall()
-
-        # 3. Proses Forward Chaining
-        matched_rules = []
-
-        for rule in rules:
-            required = set(rule["required_symptoms"] or [])
-
-            if not required:
-                continue
-
-            if rule["operator"] == "AND":
-                is_matched = required.issubset(selected_codes)
-            else:
-                is_matched = False
-
-            if is_matched:
-                matched_rules.append({
-                    "rule_id": rule["rule_id"],
-                    "rule_code": rule["rule_code"],
-                    "damage_id": rule["damage_id"],
-                    "damage": {
-                        "code": rule["damage_code"],
-                        "name": rule["damage_name"],
-                        "recommendation": rule["recommendation"]
-                    },
-                    "matched_symptoms": sorted(required)
-                })
-
-        # 4. Tentukan status diagnosis
-        status = "diagnosed" if matched_rules else "no_match"
-
-        # 5. Simpan seluruh data dalam satu transaksi
+        # PENTING:
+        # Transaksi utama dimulai sebelum query SELECT pertama.
+        # Semua SELECT dan INSERT berada dalam satu transaksi.
         with connection.transaction():
 
             with connection.cursor() as cursor:
 
-                # Simpan riwayat utama
+                # 3. Validasi gejala pilihan user
+                cursor.execute("""
+                    SELECT id, code, name, description
+                    FROM symptoms
+                    WHERE code = ANY(%s)
+                """, (list(selected_codes),))
+
+                symptom_rows = cursor.fetchall()
+
+                symptom_id_map = {
+                    row["code"]: row["id"]
+                    for row in symptom_rows
+                }
+
+                invalid_codes = sorted(
+                    selected_codes - set(symptom_id_map.keys())
+                )
+
+                if invalid_codes:
+                    return jsonify({
+                        "success": False,
+                        "message": "Terdapat kode gejala yang tidak valid.",
+                        "invalid_codes": invalid_codes
+                    }), 400
+
+                # 4. Ambil seluruh gejala
+                cursor.execute("""
+                    SELECT id, code, name, description
+                    FROM symptoms
+                    ORDER BY code ASC
+                """)
+
+                all_symptom_rows = cursor.fetchall()
+
+                symptom_map = {
+                    row["code"]: {
+                        "code": row["code"],
+                        "name": row["name"],
+                        "description": row["description"]
+                    }
+                    for row in all_symptom_rows
+                }
+
+                # 5. Ambil seluruh rule aktif
+                cursor.execute("""
+                    SELECT
+                        r.id AS rule_id,
+                        r.rule_code,
+                        r.operator,
+                        d.id AS damage_id,
+                        d.code AS damage_code,
+                        d.name AS damage_name,
+                        d.recommendation,
+                        ARRAY_AGG(s.code ORDER BY s.code)
+                            FILTER (WHERE s.code IS NOT NULL)
+                            AS required_symptoms
+                    FROM rules r
+                    JOIN damages d
+                        ON d.id = r.damage_id
+                    LEFT JOIN rule_details rd
+                        ON rd.rule_id = r.id
+                    LEFT JOIN symptoms s
+                        ON s.id = rd.symptom_id
+                    WHERE r.is_active = TRUE
+                    GROUP BY
+                        r.id,
+                        r.rule_code,
+                        r.operator,
+                        d.id,
+                        d.code,
+                        d.name,
+                        d.recommendation
+                    ORDER BY r.rule_code
+                """)
+
+                rules = cursor.fetchall()
+
+                # 6. Evaluasi Forward Chaining
+                # Gejala awal dianggap sebagai fakta YES.
+                evaluation = evaluate_rules(
+                    rules,
+                    selected_codes,
+                    set()
+                )
+
+                matched_rules = evaluation["matched_rules"]
+                possible_rules = evaluation["possible_rules"]
+                eliminated_rules = evaluation["eliminated_rules"]
+
+                # 7. Tentukan status sesi dan diagnosis
+                is_complete = len(possible_rules) == 0
+
+                if is_complete and matched_rules:
+                    status = "diagnosed"
+                elif is_complete:
+                    status = "no_match"
+                else:
+                    status = "in_progress"
+
+                session_status = (
+                    "completed" if is_complete
+                    else "in_progress"
+                )
+
+                # 8. Simpan riwayat diagnosis
                 cursor.execute("""
                     INSERT INTO diagnosis_history
                         (user_id, input_method, status)
@@ -505,7 +575,7 @@ def diagnose():
 
                 diagnosis_id = cursor.fetchone()["id"]
 
-                # Simpan gejala yang dipilih
+                # 9. Simpan gejala awal sebagai YES
                 details_data = [
                     (
                         diagnosis_id,
@@ -522,8 +592,9 @@ def diagnose():
                     VALUES (%s, %s, %s, %s)
                 """, details_data)
 
-                # Simpan hasil aturan yang cocok
+                # 10. Simpan rule yang sudah terpenuhi
                 if matched_rules:
+
                     results_data = [
                         (
                             diagnosis_id,
@@ -539,30 +610,68 @@ def diagnose():
                         VALUES (%s, %s, %s)
                     """, results_data)
 
-        connection.commit()
+        # TRANSAKSI OTOMATIS COMMIT DI SINI
+        # Jika terjadi exception, transaksi otomatis rollback.
 
-        # 6. Response API
-        if matched_rules:
-            message = "Diagnosis berhasil ditemukan."
-        else:
-            message = "Tidak ditemukan aturan yang memenuhi seluruh gejala."
+        # 11. Bentuk daftar pemeriksaan lanjutan
+        suggested_checks = []
 
+        for rule in possible_rules:
+
+            missing_symptoms = [
+                symptom_map[code]
+                for code in rule["missing_symptoms"]
+                if code in symptom_map
+            ]
+
+            suggested_checks.append({
+                "rule_id": rule["rule_id"],
+                "rule_code": rule["rule_code"],
+                "damage_name": rule["damage_name"],
+                "remaining_count": rule["remaining_count"],
+                "missing_symptoms": missing_symptoms
+            })
+
+        # 12. Bentuk hasil diagnosis
+        results = [
+            {
+                "rule_code": rule["rule_code"],
+                "damage": {
+                    "code": rule["damage_code"],
+                    "name": rule["damage_name"],
+                    "recommendation": rule["recommendation"]
+                },
+                "matched_symptoms": sorted(
+                    rule["required_symptoms"]
+                )
+            }
+            for rule in matched_rules
+        ]
+
+        # 13. Response API
         return jsonify({
             "success": True,
             "history_id": diagnosis_id,
             "status": status,
-            "message": message,
+            "session_status": session_status,
+            "is_complete": is_complete,
+            "message": (
+                "Diagnosis selesai."
+                if is_complete and matched_rules
+                else (
+                    "Tidak ditemukan kerusakan berdasarkan aturan yang tersedia."
+                    if is_complete
+                    else "Pemeriksaan lanjutan diperlukan."
+                )
+            ),
             "selected_symptoms": sorted(selected_codes),
             "total_matches": len(matched_rules),
-            "results": [
-                {
-                    "rule_code": rule["rule_code"],
-                    "damage": rule["damage"],
-                    "matched_symptoms": rule["matched_symptoms"]
-                }
-                for rule in matched_rules
-            ]
-        })
+            "total_possible_rules": len(possible_rules),
+            "total_eliminated_rules": len(eliminated_rules),
+            "results": results,
+            "suggested_checks": suggested_checks,
+            "eliminated_rules": eliminated_rules
+        }), 200
 
     except Exception as e:
         return jsonify({
@@ -574,6 +683,417 @@ def diagnose():
         if connection:
             connection.close()
 
+
+@app.route("/api/diagnose/continue", methods=["POST"])
+@login_required
+def continue_diagnosis():
+    connection = None
+
+    try:
+        payload = request.get_json(silent=True)
+
+        # 1. Validasi request
+        if not isinstance(payload, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request body harus berupa JSON."
+            }), 400
+
+        diagnosis_id = payload.get("history_id")
+        answers = payload.get("answers")
+
+        if (
+            not isinstance(diagnosis_id, int)
+            or isinstance(diagnosis_id, bool)
+            or diagnosis_id <= 0
+        ):
+            return jsonify({
+                "success": False,
+                "message": "history_id tidak valid."
+            }), 400
+
+        if not isinstance(answers, dict) or not answers:
+            return jsonify({
+                "success": False,
+                "message": "answers harus berupa object dan tidak boleh kosong."
+            }), 400
+
+        # 2. Normalisasi jawaban
+        normalized_answers = {}
+
+        for code, answer in answers.items():
+
+            if not isinstance(code, str) or not code.strip():
+                return jsonify({
+                    "success": False,
+                    "message": "Kode gejala tidak valid."
+                }), 400
+
+            if not isinstance(answer, str):
+                return jsonify({
+                    "success": False,
+                    "message": "Jawaban harus berupa yes atau no."
+                }), 400
+
+            code = code.strip().upper()
+            answer = answer.strip().lower()
+
+            if answer not in ("yes", "no"):
+                return jsonify({
+                    "success": False,
+                    "message": "Jawaban hanya boleh yes atau no."
+                }), 400
+
+            normalized_answers[code] = answer
+
+        connection = get_connection()
+
+        with connection.transaction():
+
+            with connection.cursor() as cursor:
+
+                # 3. Validasi kepemilikan riwayat
+                if g.current_user["role"] == "admin":
+
+                    cursor.execute("""
+                        SELECT id, user_id, status
+                        FROM diagnosis_history
+                        WHERE id = %s
+                        FOR UPDATE
+                    """, (diagnosis_id,))
+
+                else:
+
+                    cursor.execute("""
+                        SELECT id, user_id, status
+                        FROM diagnosis_history
+                        WHERE id = %s
+                          AND user_id = %s
+                        FOR UPDATE
+                    """, (
+                        diagnosis_id,
+                        g.current_user["id"]
+                    ))
+
+                history = cursor.fetchone()
+
+                if not history:
+                    return jsonify({
+                        "success": False,
+                        "message": "Riwayat diagnosis tidak ditemukan."
+                    }), 404
+
+                # 4. Cegah melanjutkan sesi yang sudah selesai
+                if history["status"] != "in_progress":
+                    return jsonify({
+                        "success": False,
+                        "message": "Sesi diagnosis sudah selesai."
+                    }), 409
+
+                # 5. Ambil seluruh data gejala
+                cursor.execute("""
+                    SELECT id, code, name, description
+                    FROM symptoms
+                    ORDER BY code ASC
+                """)
+
+                symptom_rows = cursor.fetchall()
+
+                symptom_id_map = {
+                    row["code"]: row["id"]
+                    for row in symptom_rows
+                }
+
+                symptom_map = {
+                    row["code"]: {
+                        "code": row["code"],
+                        "name": row["name"],
+                        "description": row["description"]
+                    }
+                    for row in symptom_rows
+                }
+
+                invalid_codes = sorted(
+                    set(normalized_answers) -
+                    set(symptom_id_map.keys())
+                )
+
+                if invalid_codes:
+                    return jsonify({
+                        "success": False,
+                        "message": "Terdapat kode gejala yang tidak valid.",
+                        "invalid_codes": invalid_codes
+                    }), 400
+
+                # 6. Ambil jawaban yang sudah tersimpan
+                cursor.execute("""
+                    SELECT
+                        s.code,
+                        dd.answer
+                    FROM diagnosis_details dd
+                    JOIN symptoms s
+                        ON s.id = dd.symptom_id
+                    WHERE dd.diagnosis_id = %s
+                """, (diagnosis_id,))
+
+                existing_answers = cursor.fetchall()
+
+                yes_codes = {
+                    row["code"]
+                    for row in existing_answers
+                    if row["answer"] == "yes"
+                }
+
+                no_codes = {
+                    row["code"]
+                    for row in existing_answers
+                    if row["answer"] == "no"
+                }
+
+                answered_codes = yes_codes | no_codes
+
+                # 7. Ambil seluruh rule aktif
+                cursor.execute("""
+                    SELECT
+                        r.id AS rule_id,
+                        r.rule_code,
+                        r.operator,
+                        d.id AS damage_id,
+                        d.code AS damage_code,
+                        d.name AS damage_name,
+                        d.recommendation,
+                        ARRAY_AGG(s.code ORDER BY s.code)
+                            FILTER (WHERE s.code IS NOT NULL)
+                            AS required_symptoms
+                    FROM rules r
+                    JOIN damages d
+                        ON d.id = r.damage_id
+                    LEFT JOIN rule_details rd
+                        ON rd.rule_id = r.id
+                    LEFT JOIN symptoms s
+                        ON s.id = rd.symptom_id
+                    WHERE r.is_active = TRUE
+                    GROUP BY
+                        r.id,
+                        r.rule_code,
+                        r.operator,
+                        d.id,
+                        d.code,
+                        d.name,
+                        d.recommendation
+                    ORDER BY r.rule_code
+                """)
+
+                rules = cursor.fetchall()
+
+                # 8. Evaluasi sebelum menerima jawaban baru
+                current_evaluation = evaluate_rules(
+                    rules,
+                    yes_codes,
+                    no_codes
+                )
+
+                current_possible = current_evaluation[
+                    "possible_rules"
+                ]
+
+                if not current_possible:
+                    return jsonify({
+                        "success": False,
+                        "message": "Sesi diagnosis sudah selesai."
+                    }), 409
+
+                # 9. Tentukan gejala yang masih dibutuhkan
+                pending_codes = set()
+
+                for rule in current_possible:
+                    pending_codes.update(
+                        rule["missing_symptoms"]
+                    )
+
+                invalid_answers = sorted(
+                    set(normalized_answers) - pending_codes
+                )
+
+                if invalid_answers:
+                    return jsonify({
+                        "success": False,
+                        "message": (
+                            "Gejala sudah dijawab atau tidak "
+                            "termasuk pemeriksaan lanjutan."
+                        ),
+                        "invalid_answers": invalid_answers
+                    }), 400
+
+                # 10. Simpan jawaban baru
+                details_data = [
+                    (
+                        diagnosis_id,
+                        symptom_id_map[code],
+                        answer,
+                        "manual"
+                    )
+                    for code, answer in normalized_answers.items()
+                ]
+
+                cursor.executemany("""
+                    INSERT INTO diagnosis_details
+                        (diagnosis_id, symptom_id, answer, source)
+                    VALUES (%s, %s, %s, %s)
+                """, details_data)
+
+                # 11. Gabungkan fakta lama dan fakta baru
+                for code, answer in normalized_answers.items():
+
+                    if answer == "yes":
+                        yes_codes.add(code)
+                    else:
+                        no_codes.add(code)
+
+                # 12. Jalankan Forward Chaining kembali
+                evaluation = evaluate_rules(
+                    rules,
+                    yes_codes,
+                    no_codes
+                )
+
+                matched_rules = evaluation["matched_rules"]
+                possible_rules = evaluation["possible_rules"]
+                eliminated_rules = evaluation["eliminated_rules"]
+
+                # 13. Tentukan status sesi dan diagnosis
+                is_complete = len(possible_rules) == 0
+
+                if is_complete and matched_rules:
+                    status = "diagnosed"
+                elif is_complete:
+                    status = "no_match"
+                else:
+                    status = "in_progress"
+
+                session_status = (
+                    "completed" if is_complete
+                    else "in_progress"
+                )
+
+                # 14. Perbarui status riwayat
+                cursor.execute("""
+                    UPDATE diagnosis_history
+                    SET status = %s
+                    WHERE id = %s
+                """, (
+                    status,
+                    diagnosis_id
+                ))
+
+                # 15. Sinkronisasi hasil rule
+                cursor.execute("""
+                    DELETE FROM history_results
+                    WHERE diagnosis_id = %s
+                """, (diagnosis_id,))
+
+                if matched_rules:
+
+                    results_data = [
+                        (
+                            diagnosis_id,
+                            rule["rule_id"],
+                            rule["damage_id"]
+                        )
+                        for rule in matched_rules
+                    ]
+
+                    cursor.executemany("""
+                        INSERT INTO history_results
+                            (diagnosis_id, rule_id, damage_id)
+                        VALUES (%s, %s, %s)
+                    """, results_data)
+
+        # 16. Bentuk daftar rule yang masih memungkinkan
+        suggested_checks = []
+
+        for rule in possible_rules:
+
+            missing_symptoms = [
+                symptom_map[code]
+                for code in rule["missing_symptoms"]
+                if code in symptom_map
+            ]
+
+            suggested_checks.append({
+                "rule_id": rule["rule_id"],
+                "rule_code": rule["rule_code"],
+                "damage_name": rule["damage_name"],
+                "remaining_count": rule["remaining_count"],
+                "missing_symptoms": missing_symptoms
+            })
+
+        # 17. Buat daftar pertanyaan unik
+        next_questions_map = {}
+
+        for rule in possible_rules:
+            for code in rule["missing_symptoms"]:
+
+                if code not in next_questions_map:
+                    next_questions_map[code] = symptom_map[code]
+
+        next_questions = list(next_questions_map.values())
+
+        # 18. Bentuk hasil diagnosis
+        results = [
+            {
+                "rule_code": rule["rule_code"],
+                "damage": {
+                    "code": rule["damage_code"],
+                    "name": rule["damage_name"],
+                    "recommendation": rule["recommendation"]
+                },
+                "matched_symptoms": sorted(
+                    rule["required_symptoms"]
+                )
+            }
+            for rule in matched_rules
+        ]
+
+        # 19. Response API
+        return jsonify({
+            "success": True,
+            "history_id": diagnosis_id,
+            "status": status,
+            "session_status": session_status,
+            "is_complete": is_complete,
+            "message": (
+                "Diagnosis selesai."
+                if is_complete and matched_rules
+                else (
+                    "Tidak ditemukan kerusakan berdasarkan "
+                    "aturan yang tersedia."
+                    if is_complete
+                    else "Pemeriksaan lanjutan diperlukan."
+                )
+            ),
+            "answered_symptoms": {
+                "yes": sorted(yes_codes),
+                "no": sorted(no_codes)
+            },
+            "total_matches": len(matched_rules),
+            "total_possible_rules": len(possible_rules),
+            "total_eliminated_rules": len(eliminated_rules),
+            "results": results,
+            "suggested_checks": suggested_checks,
+            "next_questions": next_questions,
+            "eliminated_rules": eliminated_rules
+        }), 200
+
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
 
 # ==========================================
 # HISTORY
