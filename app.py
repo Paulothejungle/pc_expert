@@ -79,10 +79,10 @@ def test_db():
 # GET ALL SYMPTOMS
 # ==========================================
 
-@app.route("/api/symptoms", methods=["GET"])
+@app.route("/api/symptoms", meth  ods=["GET"])
 @login_required
 def get_symptoms():
-    connection = None
+    connection = None 
 
     try:
         connection = get_connection()
@@ -228,6 +228,128 @@ def get_rules():
         if connection:
             connection.close()
  
+
+@app.route("/api/profile", methods=["GET"])
+@login_required
+def get_profile():
+
+    user = g.current_user
+
+    return jsonify({
+        "success": True,
+        "data": {
+            "id": user["id"],
+            "name": user["name"],
+            "email": user["email"],
+            "role": user["role"]
+        }
+    }), 200
+
+
+@app.route("/api/profile", methods=["PUT"])
+@login_required
+def update_profile():
+
+    connection = None
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            return jsonify({
+                "success": False,
+                "message": "Request harus berupa JSON."
+            }), 400
+
+        name = payload.get("name")
+        email = payload.get("email")
+
+        if not isinstance(name, str) or not name.strip():
+            return jsonify({
+                "success": False,
+                "message": "Nama wajib diisi."
+            }), 400
+
+        if not isinstance(email, str) or not email.strip():
+            return jsonify({
+                "success": False,
+                "message": "Email wajib diisi."
+            }), 400
+
+        name = name.strip()
+        email = email.strip().lower()
+
+        if len(name) > 100:
+            return jsonify({
+                "success": False,
+                "message": "Nama maksimal 100 karakter."
+            }), 400
+
+        import re
+
+        if not re.fullmatch(
+            r"[^@\s]+@[^@\s]+\.[^@\s]+",
+            email
+        ):
+            return jsonify({
+                "success": False,
+                "message": "Format email tidak valid."
+            }), 400
+
+        connection = get_connection()
+
+        with connection.cursor() as cursor:
+
+            # Cek email digunakan akun lain
+            cursor.execute("""
+                SELECT id
+                FROM public.users
+                WHERE LOWER(email) = %s
+                AND id != %s
+            """, (email, g.current_user["id"]))
+
+            if cursor.fetchone():
+                return jsonify({
+                    "success": False,
+                    "message": "Email sudah digunakan akun lain."
+                }), 409
+
+            # Update profil
+            cursor.execute("""
+                UPDATE public.users
+                SET name = %s,
+                    email = %s
+                WHERE id = %s
+                RETURNING id, name, email, role
+            """, (
+                name,
+                email,
+                g.current_user["id"]
+            ))
+
+            updated_user = cursor.fetchone()
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Profil berhasil diperbarui.",
+            "data": updated_user
+        }), 200
+
+    except Exception as e:
+
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
 
 # ==========================================
 # FORWARD CHAINING DIAGNOSIS
